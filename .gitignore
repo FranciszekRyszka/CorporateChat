@@ -14,6 +14,10 @@ env/
 # Zmienne środowiskowe
 .env
 
+# Baza danych SQLite
+*.db
+*.db-journal
+
 # IDE
 .idea/
 .vscode/

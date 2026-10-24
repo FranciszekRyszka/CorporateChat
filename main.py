@@ -1,247 +1,194 @@
-"""CorporateChat - prosty czat tekstowy z pokojami projektowymi (MVP).
+"""CorporateChat - czat tekstowy z pokojami projektowymi (MVP).
 
 Uruchomienie:
     pip install -r requirements.txt
     python main.py
 Następnie otwórz http://127.0.0.1:8000 w przeglądarce.
 """
-import re
-from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from fastapi import Depends, FastAPI, Header, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy.orm import Session
 
-HISTORY_LIMIT = 100
-ROOM_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
+import services
+from database import Base, SessionLocal, engine, get_db
+from models import Room
+from schemas import MemberOut, MessageCreate, MessageOut, RoomCreate, RoomOut, UserCreate, UserOut
 
-app = FastAPI(title="CorporateChat")
-
-
-class RoomCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=32)
-
-
-class Message(BaseModel):
-    type: str  # "message" | "system"
-    user: str
-    text: str
-    ts: str
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 class ConnectionManager:
-    def __init__(self) -> None:
-        self.active: dict[str, set[WebSocket]] = defaultdict(set)
+    """Aktywne połączenia WebSocket: pokój -> {websocket: nick}."""
 
-    async def connect(self, room: str, ws: WebSocket) -> None:
-        await ws.accept()
-        self.active[room].add(ws)
+    def __init__(self) -> None:
+        self.active: dict[str, dict[WebSocket, str]] = {}
+
+    def connect(self, room: str, ws: WebSocket, username: str) -> None:
+        self.active.setdefault(room, {})[ws] = username
 
     def disconnect(self, room: str, ws: WebSocket) -> None:
-        self.active[room].discard(ws)
+        conns = self.active.get(room)
+        if conns is not None:
+            conns.pop(ws, None)
+            if not conns:
+                self.active.pop(room, None)
 
-    def count(self, room: str) -> int:
-        return len(self.active.get(room, ()))
+    def online_users(self, room: str) -> set[str]:
+        return set(self.active.get(room, {}).values())
 
-    async def broadcast(self, room: str, msg: Message) -> None:
-        payload = msg.model_dump()
-        for ws in list(self.active[room]):
+    async def broadcast(self, room: str, payload: dict) -> None:
+        for ws in list(self.active.get(room, {})):
             try:
                 await ws.send_json(payload)
             except Exception:
                 self.disconnect(room, ws)
 
+    async def close_room(self, room: str) -> None:
+        for ws in list(self.active.pop(room, {})):
+            try:
+                await ws.close(code=4410, reason="Pokój został usunięty")
+            except Exception:
+                pass
+
 
 manager = ConnectionManager()
-rooms: dict[str, deque[Message]] = {
-    name: deque(maxlen=HISTORY_LIMIT) for name in ("general", "projekt-alpha", "projekt-beta")
-}
 
 
-def make_message(user: str, text: str, type_: str = "message") -> Message:
-    return Message(type=type_, user=user, text=text, ts=datetime.now(timezone.utc).isoformat())
+def system_event(text: str, type_: str = "system") -> dict:
+    return {"type": type_, "id": None, "user": "system", "text": text, "ts": datetime.now(timezone.utc).isoformat()}
 
 
-def get_room_or_404(room: str) -> deque[Message]:
-    if room not in rooms:
-        raise HTTPException(status_code=404, detail="Pokój nie istnieje")
-    return rooms[room]
+def room_to_out(room: Room) -> RoomOut:
+    return RoomOut(
+        name=room.name,
+        description=room.description,
+        owner=room.owner.username,
+        members=len(room.members),
+        online=len(manager.online_users(room.name)),
+        created_at=services.iso(room.created_at),
+    )
 
 
-@app.get("/rooms")
-def list_rooms():
-    return [{"name": name, "online": manager.count(name)} for name in rooms]
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        services.seed(db)
+    yield
 
 
-@app.post("/rooms", status_code=201)
-def create_room(body: RoomCreate):
-    name = body.name.strip().lower()
-    if not ROOM_NAME_RE.match(name):
-        raise HTTPException(status_code=422, detail="Dozwolone: litery, cyfry, '-' i '_' (max 32)")
-    if name in rooms:
-        raise HTTPException(status_code=409, detail="Pokój już istnieje")
-    rooms[name] = deque(maxlen=HISTORY_LIMIT)
-    return {"name": name, "online": 0}
+app = FastAPI(title="CorporateChat", lifespan=lifespan)
 
 
-@app.get("/rooms/{room}/messages", response_model=list[Message])
-def room_messages(room: str):
-    return list(get_room_or_404(room))
+@app.exception_handler(services.DomainError)
+async def domain_error_handler(request: Request, exc: services.DomainError):
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.post("/users", response_model=UserOut)
+def register_user(body: UserCreate, db: Session = Depends(get_db)):
+    user = services.get_or_create_user(db, body.username)
+    return UserOut(username=user.username, created_at=services.iso(user.created_at))
+
+
+@app.get("/rooms", response_model=list[RoomOut])
+def list_rooms(db: Session = Depends(get_db)):
+    return [room_to_out(room) for room in services.list_rooms(db)]
+
+
+@app.post("/rooms", response_model=RoomOut, status_code=201)
+def create_room(body: RoomCreate, x_username: str = Header(""), db: Session = Depends(get_db)):
+    return room_to_out(services.create_room(db, body.name, body.description, x_username))
+
+
+@app.delete("/rooms/{room}", status_code=204)
+async def delete_room(room: str, x_username: str = Header(""), db: Session = Depends(get_db)):
+    room_name = services.delete_room(db, room, x_username)
+    await manager.broadcast(room_name, system_event(f"Pokój #{room_name} został usunięty", "room_deleted"))
+    await manager.close_room(room_name)
+    return Response(status_code=204)
+
+
+@app.get("/rooms/{room}/members", response_model=list[MemberOut])
+def list_members(room: str, db: Session = Depends(get_db)):
+    members = services.list_members(db, room)
+    online = manager.online_users(room.strip().lower())
+    return [
+        MemberOut(username=m.user.username, joined_at=services.iso(m.joined_at), online=m.user.username in online)
+        for m in members
+    ]
+
+
+@app.post("/rooms/{room}/join", response_model=RoomOut)
+def join_room(room: str, x_username: str = Header(""), db: Session = Depends(get_db)):
+    joined_room, _ = services.join_room(db, room, x_username)
+    return room_to_out(joined_room)
+
+
+@app.get("/rooms/{room}/messages", response_model=list[MessageOut])
+def room_messages(
+    room: str,
+    limit: int = Query(50, ge=1, le=200),
+    before_id: int | None = Query(None, ge=1),
+    db: Session = Depends(get_db),
+):
+    return [services.message_to_dict(m) for m in services.get_history(db, room, limit, before_id)]
+
+
+@app.post("/rooms/{room}/messages", response_model=MessageOut, status_code=201)
+async def post_message(room: str, body: MessageCreate, x_username: str = Header(""), db: Session = Depends(get_db)):
+    msg = services.message_to_dict(services.post_message(db, room, x_username, body.text))
+    await manager.broadcast(msg["room"], msg)
+    return msg
+
+
+@app.delete("/messages/{message_id}", status_code=204)
+async def delete_message(message_id: int, x_username: str = Header(""), db: Session = Depends(get_db)):
+    room_name = services.delete_message(db, message_id, x_username)
+    await manager.broadcast(room_name, {"type": "deleted", "id": message_id})
+    return Response(status_code=204)
 
 
 @app.websocket("/ws/{room}")
-async def websocket_endpoint(ws: WebSocket, room: str, username: str = "anon"):
-    username = username.strip()[:32] or "anon"
-    if room not in rooms:
-        await ws.close(code=4404)
+async def websocket_endpoint(ws: WebSocket, room: str, username: str = ""):
+    await ws.accept()
+    try:
+        with SessionLocal() as db:
+            joined_room, user = services.join_room(db, room, username)
+            room_name, username = joined_room.name, user.username
+            history = [services.message_to_dict(m) for m in services.get_history(db, room_name)]
+    except services.DomainError as exc:
+        await ws.close(code=4000 + exc.status_code, reason=str(exc))
         return
 
-    await manager.connect(room, ws)
-    for msg in rooms[room]:
-        await ws.send_json(msg.model_dump())
-    await manager.broadcast(room, make_message("system", f"{username} dołączył(a) do #{room}", "system"))
+    manager.connect(room_name, ws, username)
+    for msg in history:
+        await ws.send_json(msg)
+    await manager.broadcast(room_name, system_event(f"{username} dołączył(a) do #{room_name}"))
 
     try:
         while True:
-            text = (await ws.receive_text()).strip()
-            if not text:
+            text = await ws.receive_text()
+            try:
+                with SessionLocal() as db:
+                    msg = services.message_to_dict(services.post_message(db, room_name, username, text))
+            except services.DomainError as exc:
+                await ws.send_json(system_event(str(exc), "error"))
                 continue
-            msg = make_message(username, text[:2000])
-            rooms[room].append(msg)
-            await manager.broadcast(room, msg)
-    except WebSocketDisconnect:
-        manager.disconnect(room, ws)
-        await manager.broadcast(room, make_message("system", f"{username} opuścił(a) #{room}", "system"))
-
-
-INDEX_HTML = """<!doctype html>
-<html lang="pl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CorporateChat</title>
-<style>
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, sans-serif; display: flex; height: 100vh; background: #f4f5f7; }
-  aside { width: 240px; background: #1f2937; color: #e5e7eb; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-  aside h1 { font-size: 18px; margin: 0; }
-  aside input, aside button { width: 100%; padding: 6px 8px; border-radius: 4px; border: none; }
-  #rooms { list-style: none; padding: 0; margin: 0; flex: 1; overflow-y: auto; }
-  #rooms li { padding: 6px 8px; border-radius: 4px; cursor: pointer; display: flex; justify-content: space-between; }
-  #rooms li:hover { background: #374151; }
-  #rooms li.active { background: #2563eb; }
-  main { flex: 1; display: flex; flex-direction: column; }
-  header { padding: 12px 16px; background: #fff; border-bottom: 1px solid #ddd; font-weight: 600; }
-  #messages { flex: 1; overflow-y: auto; padding: 16px; }
-  .msg { margin-bottom: 8px; }
-  .msg .user { font-weight: 600; margin-right: 6px; }
-  .msg .ts { color: #888; font-size: 11px; margin-right: 6px; }
-  .msg.system { color: #6b7280; font-style: italic; }
-  form#send { display: flex; gap: 8px; padding: 12px 16px; background: #fff; border-top: 1px solid #ddd; }
-  form#send input { flex: 1; padding: 8px; }
-  label { font-size: 12px; color: #9ca3af; }
-</style>
-</head>
-<body>
-<aside>
-  <h1>CorporateChat</h1>
-  <div><label>Twój nick</label><input id="nick" placeholder="np. jan.kowalski"></div>
-  <label>Pokoje</label>
-  <ul id="rooms"></ul>
-  <form id="newRoom">
-    <input id="roomName" placeholder="nowy-pokoj">
-    <button style="margin-top:6px">+ Utwórz pokój</button>
-  </form>
-</aside>
-<main>
-  <header id="title">Wybierz pokój</header>
-  <div id="messages"></div>
-  <form id="send">
-    <input id="text" placeholder="Napisz wiadomość..." autocomplete="off" disabled>
-    <button disabled id="sendBtn">Wyślij</button>
-  </form>
-</main>
-<script>
-let ws = null, current = null;
-const $ = id => document.getElementById(id);
-$("nick").value = localStorage.getItem("nick") || "";
-
-async function loadRooms() {
-  const res = await fetch("/rooms");
-  const list = await res.json();
-  $("rooms").innerHTML = "";
-  for (const r of list) {
-    const li = document.createElement("li");
-    li.className = r.name === current ? "active" : "";
-    const name = document.createElement("span"); name.textContent = "#" + r.name;
-    const online = document.createElement("span"); online.textContent = r.online;
-    li.append(name, online);
-    li.onclick = () => joinRoom(r.name);
-    $("rooms").appendChild(li);
-  }
-}
-
-function render(m) {
-  const div = document.createElement("div");
-  div.className = "msg " + m.type;
-  const ts = document.createElement("span"); ts.className = "ts";
-  ts.textContent = new Date(m.ts).toLocaleTimeString();
-  div.appendChild(ts);
-  if (m.type === "message") {
-    const u = document.createElement("span"); u.className = "user"; u.textContent = m.user + ":";
-    div.appendChild(u);
-  }
-  div.appendChild(document.createTextNode(m.text));
-  $("messages").appendChild(div);
-  $("messages").scrollTop = $("messages").scrollHeight;
-}
-
-function joinRoom(room) {
-  const nick = $("nick").value.trim();
-  if (!nick) { alert("Najpierw podaj nick"); $("nick").focus(); return; }
-  localStorage.setItem("nick", nick);
-  if (ws) { ws.onclose = null; ws.close(); }
-  current = room;
-  $("title").textContent = "#" + room;
-  $("messages").innerHTML = "";
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws/${encodeURIComponent(room)}?username=${encodeURIComponent(nick)}`);
-  ws.onmessage = e => { const m = JSON.parse(e.data); render(m); if (m.type === "system") loadRooms(); };
-  ws.onopen = () => { $("text").disabled = $("sendBtn").disabled = false; $("text").focus(); loadRooms(); };
-  ws.onclose = () => { $("text").disabled = $("sendBtn").disabled = true; render({type: "system", text: "Rozłączono", ts: new Date().toISOString()}); };
-}
-
-$("send").onsubmit = e => {
-  e.preventDefault();
-  const t = $("text").value.trim();
-  if (t && ws && ws.readyState === WebSocket.OPEN) { ws.send(t); $("text").value = ""; }
-};
-
-$("newRoom").onsubmit = async e => {
-  e.preventDefault();
-  const name = $("roomName").value.trim();
-  if (!name) return;
-  const res = await fetch("/rooms", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name})});
-  if (!res.ok) { alert((await res.json()).detail); return; }
-  $("roomName").value = "";
-  const r = await res.json();
-  await loadRooms();
-  joinRoom(r.name);
-};
-
-loadRooms();
-setInterval(loadRooms, 5000);
-</script>
-</body>
-</html>
-"""
-
-
-@app.get("/", response_class=HTMLResponse)
-def index():
-    return INDEX_HTML
+            await manager.broadcast(room_name, msg)
+    except (WebSocketDisconnect, RuntimeError):
+        manager.disconnect(room_name, ws)
+        await manager.broadcast(room_name, system_event(f"{username} opuścił(a) #{room_name}"))
 
 
 if __name__ == "__main__":
