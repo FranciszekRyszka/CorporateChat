@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 import services
-from database import Base, SessionLocal, engine, get_db
+from database import SessionLocal, create_all, get_db
 from models import Room
 from schemas import MemberOut, MessageCreate, MessageOut, RoomCreate, RoomOut, UserCreate, UserOut
 
@@ -76,7 +76,7 @@ def room_to_out(room: Room) -> RoomOut:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(engine)
+    create_all()
     with SessionLocal() as db:
         services.seed(db)
     yield

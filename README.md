@@ -5,7 +5,7 @@ Czat tekstowy z podziałem na pokoje projektowe, zbudowany na FastAPI, WebSocket
 ## Funkcje
 
 - Pokoje projektowe: domyślnie `general`, `projekt-alpha`, `projekt-beta`; użytkownicy mogą tworzyć własne, z opisem.
-- Wiadomości w czasie rzeczywistym (WebSocket), zapisywane w bazie SQLite.
+- Wiadomości w czasie rzeczywistym (WebSocket), zapisywane w osobnej bazie SQLite.
 - Historia z paginacją ("Załaduj starsze").
 - Członkostwo w pokojach i licznik osób online.
 - Usuwanie wiadomości i pokoi zgodnie z uprawnieniami.
@@ -26,9 +26,9 @@ Reguły są zaimplementowane w `services.py`.
 ```
 main.py            # aplikacja FastAPI: endpointy REST, WebSocket, menedżer połączeń
 services.py        # logika biznesowa i walidacja
-models.py          # modele ORM (users, rooms, room_members, messages)
+models.py          # modele ORM: users, rooms, room_members (baza 1), messages (baza 2)
 schemas.py         # schematy Pydantic odpowiedzi/żądań
-database.py        # silnik SQLAlchemy i sesje
+database.py        # dwie bazy: silniki SQLAlchemy i wspólna sesja
 static/index.html  # interfejs czatu
 tests/             # testy pytest
 ```
@@ -47,7 +47,16 @@ python main.py
 
 Następnie otwórz http://127.0.0.1:8000. Aby sprawdzić czat, otwórz dwie karty z różnymi nickami.
 
-Baza danych jest tworzona automatycznie w pliku `chat.db`. Inną lokalizację (lub inną bazę obsługiwaną przez SQLAlchemy) ustawisz zmienną `DATABASE_URL`, np. `DATABASE_URL=sqlite:///./inna.db`.
+Aplikacja korzysta z dwóch baz danych, tworzonych automatycznie przy starcie:
+
+| Plik | Zmienna środowiskowa | Tabele |
+|---|---|---|
+| `users.db` | `USERS_DATABASE_URL` | `users` (id, nick), `rooms` (id, nazwa, opis, właściciel), `room_members` (członkostwo) |
+| `messages.db` | `MESSAGES_DATABASE_URL` | `messages` (id, `user_id`, `room_id`, treść, czas wysłania) |
+
+Inną lokalizację (lub inną bazę obsługiwaną przez SQLAlchemy) ustawisz zmienną, np. `MESSAGES_DATABASE_URL=sqlite:///./archiwum.db`.
+
+`messages.user_id` i `messages.room_id` wskazują na rekordy w drugiej bazie, więc nie są kluczami obcymi. Spójność pilnuje aplikacja: usunięcie pokoju usuwa też jego wiadomości.
 
 Tryb deweloperski z automatycznym przeładowaniem:
 
@@ -62,7 +71,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Testy używają osobnej, tymczasowej bazy i nie ruszają `chat.db`.
+Testy używają osobnych, tymczasowych baz i nie ruszają `users.db` ani `messages.db`.
 
 ## API
 
@@ -103,5 +112,6 @@ Dokumentacja interaktywna: http://127.0.0.1:8000/docs.
 ## Ograniczenia
 
 - Brak uwierzytelniania: nick w nagłówku/parametrze nie jest weryfikowany, każdy może się podać za kogokolwiek.
-- Brak migracji schematu (tabele tworzy `create_all` przy starcie); po zmianie modeli usuń `chat.db`.
+- Brak migracji schematu (tabele tworzy `create_all` przy starcie); po zmianie modeli usuń `users.db` i `messages.db`.
+- Zapis do dwóch baz nie jest jedną transakcją: przy awarii w trakcie usuwania pokoju jego wiadomości mogą zostać usunięte, a pokój nie.
 - Zapytania do bazy są synchroniczne, a połączenia WebSocket trzymane w pamięci jednego procesu, więc aplikacja nie skaluje się na wiele instancji.

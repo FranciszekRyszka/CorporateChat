@@ -6,7 +6,7 @@ albo na kod zamknięcia WebSocketu (4000 + kod HTTP).
 import re
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from models import Message, Room, RoomMember, User
@@ -154,6 +154,8 @@ def delete_room(db: Session, room_name: str, username: str) -> str:
     if room.owner_id != user.id:
         raise Forbidden("Tylko właściciel może usunąć pokój")
     name = room.name
+    # Wiadomości są w drugiej bazie, więc kaskada w bazie ich nie obejmie.
+    db.execute(delete(Message).where(Message.room_id == room.id))
     db.delete(room)
     db.commit()
     return name
@@ -198,7 +200,7 @@ def post_message(db: Session, room_name: str, username: str, text: str | None) -
     user = _existing_user(db, username)
     if not _is_member(db, room, user):
         raise Forbidden("Tylko członkowie pokoju mogą pisać wiadomości")
-    message = Message(room=room, user=user, text=text)
+    message = Message(room_id=room.id, user_id=user.id, text=text)
     db.add(message)
     db.commit()
     return message

@@ -1,17 +1,26 @@
-"""Modele ORM: users, rooms, room_members, messages."""
+"""Modele ORM.
+
+Baza użytkowników: users, rooms, room_members.
+Baza wiadomości: messages (user_id, room_id, treść, czas wysłania).
+
+Wiadomości są w osobnej bazie, więc messages.user_id i messages.room_id nie mają kluczy obcych
+(baza nie może ich sprawdzić). Spójność pilnuje services.py, np. usuwając wiadomości razem z pokojem.
+"""
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from database import Base
+from database import MessagesBase, UsersBase
 
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-class User(Base):
+# --- Baza użytkowników ---------------------------------------------------------------------------
+
+class User(UsersBase):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -21,7 +30,7 @@ class User(Base):
     memberships: Mapped[list["RoomMember"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
-class Room(Base):
+class Room(UsersBase):
     __tablename__ = "rooms"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -34,10 +43,9 @@ class Room(Base):
     members: Mapped[list["RoomMember"]] = relationship(
         back_populates="room", cascade="all, delete-orphan", order_by="RoomMember.joined_at"
     )
-    messages: Mapped[list["Message"]] = relationship(back_populates="room", cascade="all, delete-orphan")
 
 
-class RoomMember(Base):
+class RoomMember(UsersBase):
     __tablename__ = "room_members"
     __table_args__ = (UniqueConstraint("room_id", "user_id", name="uq_room_member"),)
 
@@ -50,14 +58,22 @@ class RoomMember(Base):
     user: Mapped[User] = relationship(back_populates="memberships")
 
 
-class Message(Base):
+# --- Baza wiadomości -----------------------------------------------------------------------------
+
+class Message(MessagesBase):
     __tablename__ = "messages"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    room_id: Mapped[int] = mapped_column(ForeignKey("rooms.id", ondelete="CASCADE"), index=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    room_id: Mapped[int] = mapped_column(Integer, index=True)
     text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    room: Mapped[Room] = relationship(back_populates="messages")
-    user: Mapped[User] = relationship()
+    # Relacje tylko do odczytu, ładowane osobnym zapytaniem do bazy użytkowników
+    # (JOIN między dwiema bazami nie jest możliwy).
+    user: Mapped[User] = relationship(
+        User, primaryjoin=lambda: Message.user_id == User.id, foreign_keys=lambda: [Message.user_id], viewonly=True
+    )
+    room: Mapped[Room] = relationship(
+        Room, primaryjoin=lambda: Message.room_id == Room.id, foreign_keys=lambda: [Message.room_id], viewonly=True
+    )
