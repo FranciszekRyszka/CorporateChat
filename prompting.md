@@ -8,11 +8,23 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 1 | 2026-10-24, 16:44 | „Napisz działającą aplikację w pythonie, wykorzystującą FastAPI, która będzie działać jako prosty czat tekstowy z podziałem na pokoje projektowe. Zrób to jako szybki kod (Draft/MVP)” | Plan MVP, potem jednoplikowa aplikacja `main.py` + `requirements.txt` |
 | 2 | 2026-10-24, 16:48 | „utwórz plik .gitignore oraz plik readme.md” | `.gitignore` i `README.md` |
 | 3 | 2026-10-24, 17:00 | „aplikacja ma realizować podstawową logikę biznesową oraz ma posiadać komunikację z bazą danych. Bazą danych może być SQLite” | Podział na moduły, baza SQLite przez SQLAlchemy, reguły biznesowe, testy |
-| 4 | 2026-11-17, 21:03 | „Zrob podsumowanie tych promptow i zapisz to do pliku prompting.md…” | Ten plik |
+| 4 | 2026-11-14, 19:14 | „przy próbie uruchomienia kodu, wyskakuje mi komunikat o braku modułu services. Zainstalowałem requirements.txt” | Diagnoza: modułów `services`, `database`, `models`, `schemas` nie ma w repozytorium |
+| 5 | 2026-11-14, 19:28 | „napisz je od nowa wszystkie brakujace pliki” | Odtworzone moduły, `static/index.html`, 17 testów |
+| 6 | 2026-11-14, 19:31 | „ERROR: [Errno 48] error while attempting to bind on address ('127.0.0.1', 8000): address already in use” | Port blokował testowy serwer z promptu 5; zatrzymany ręcznie |
+| 7 | 2026-11-14, 19:33 | „zrob commit” | Commit `fe64ad6` na gałęzi `dodanie-brakujacych-modulow` |
+| 8 | 2026-11-14, 19:35 | „scal z main i wypchnij” | Scalenie z `main` i push |
+| 9 | 2026-11-15, 15:21 | „chciałbym, żeby ta aplikacja miała dwie bazy danych…” | Podział na `users.db` i `messages.db`, 20 testów |
+| 10 | 2026-11-15, 15:26 | „zrób commit i wypchnij” | Commit `ef2e9a1` na `main` i push |
+| 11 | 2026-11-15, 15:27 | „usuń stary plik chat.db” | Usunięty `chat.db` |
+| 12 | 2026-11-15, 15:27 | „usuń gałąź dodanie-brakujacych-modulow” | Usunięta lokalna gałąź |
+| 13 | 2026-11-17, 21:03 | „Zrob podsumowanie tych promptow i zapisz to do pliku prompting.md…” | Ten plik |
+| 14 | 2026-11-17, 21:21 | „sprawdz plik prompting.md ktory dotyczy historii promptow dla tego projektu. Porownaj go ze stanem obecnej sesji i ewentualnie dopisz dodatkowe rzeczy…” | Dopisane wpisy 4–12 i 14 |
 
 ## Szczegóły
 
 ### 1. Szkielet czatu (2026-10-24, 16:44)
+
+System: Windows.
 
 Prompt w trybie planowania: najpierw powstał plan, a po jego zatwierdzeniu kod.
 
@@ -25,10 +37,14 @@ Prompt w trybie planowania: najpierw powstał plan, a po jego zatwierdzeniu kod.
 
 ### 2. Pliki projektu (2026-10-24, 16:48)
 
+System: Windows.
+
 - `.gitignore`: pliki tymczasowe Pythona, środowiska wirtualne, `.env`, `.idea/`, `.vscode/`, pliki systemowe.
 - `README.md`: opis, uruchomienie, tabela API, format wiadomości, ograniczenia.
 
 ### 3. Logika biznesowa i baza danych (2026-10-24, 17:00)
+
+System: Windows.
 
 - Podział na moduły: `database.py`, `models.py` (users, rooms, room_members, messages), `schemas.py`,
   `services.py` (logika biznesowa), `main.py` (API), `static/index.html` (interfejs).
@@ -39,12 +55,76 @@ Prompt w trybie planowania: najpierw powstał plan, a po jego zatwierdzeniu kod.
 - Stronicowanie historii (`before_id`), licznik osób online.
 - 11 testów pytest w `tests/` na osobnej bazie; `requirements-dev.txt`; aktualizacja README i `.gitignore` (`*.db`).
 
-### 4. Podsumowanie promptów (2026-11-17, 21:03)
+### 4. Brak modułu `services` (2026-11-14, 19:14)
+
+System: macOS.
+
+- Przyczyna: w commicie `5b00da2` trafiły do repozytorium tylko `main.py`, `README.md`, `requirements.txt`
+  i `.gitignore`. Moduły z promptu 3 (`services.py`, `database.py`, `models.py`, `schemas.py`),
+  `static/index.html`, `tests/` i `requirements-dev.txt` nie zostały zacommitowane.
+- Bez zmian w kodzie; zaproponowane skopiowanie plików z innego komputera albo napisanie ich od nowa.
+
+### 5. Odtworzenie brakujących plików (2026-11-14, 19:28)
+
+System: macOS.
+
+- Pliki napisane od nowa na podstawie `main.py` i README (`main.py` bez zmian):
+  `database.py`, `models.py`, `schemas.py`, `services.py`, `static/index.html`.
+- Interfejs: opisy pokoi, usuwanie pokoju, lista członków ze statusem online, „Załaduj starsze”, usuwanie wiadomości.
+- 17 testów pytest (REST i WebSocket) na tymczasowej bazie; `requirements-dev.txt` (`pytest`, `httpx`), `pytest.ini`.
+- Sprawdzone uruchomieniem `python main.py`.
+
+### 6. Zajęty port 8000 (2026-11-14, 19:31)
+
+System: macOS.
+
+- Port zajmował testowy serwer uruchomiony przy prompcie 5: `pkill -f "python main.py"` go nie zatrzymał,
+  bo na macOS proces nazywa się `Python`.
+- Zatrzymanie procesu przez Claude zablokowały uprawnienia; użytkownik zamknął go ręcznie (`kill`).
+
+### 7–8. Commit i scalenie (2026-11-14, 19:33 i 19:35)
+
+System: macOS.
+
+- Commit `fe64ad6` „Dodanie brakujących modułów, interfejsu i testów” na gałęzi `dodanie-brakujacych-modulow`.
+- Scalenie z `main` (fast-forward) i push na GitHub.
+
+### 9. Dwie bazy danych (2026-11-15, 15:21)
+
+System: macOS.
+
+Przed zmianą Claude zapytał, czy zachować opisy, właścicieli i członkostwo pokoi (wymaga to trzeciej tabeli
+w pierwszej bazie). Wybrano zachowanie wszystkich funkcji.
+
+- `users.db` (`USERS_DATABASE_URL`): `users`, `rooms`, `room_members`.
+- `messages.db` (`MESSAGES_DATABASE_URL`): `messages` z `user_id`, `room_id`, treścią i czasem wysłania (`created_at`).
+- `database.py`: dwa silniki i jedna sesja kierująca modele do właściwej bazy.
+- `user_id` i `room_id` w `messages` nie są kluczami obcymi; `services.py` przy usuwaniu pokoju
+  jawnie usuwa jego wiadomości z drugiej bazy.
+- 3 nowe testy podziału baz (razem 20); aktualizacja README (tabela baz, ograniczenie: brak wspólnej transakcji).
+- Bez migracji danych z dawnego `chat.db`.
+
+### 10–12. Commit i porządki (2026-11-15, 15:26–15:27)
+
+System: macOS.
+
+- Commit `ef2e9a1` „Podział danych na dwie bazy: użytkownicy i wiadomości” bezpośrednio na `main` i push.
+- Usunięty `chat.db` (dane testowe: 2 użytkowników, 4 wiadomości; nieużywany po prompcie 9).
+- Usunięta scalona gałąź `dodanie-brakujacych-modulow` (istniała tylko lokalnie).
+
+### 13. Podsumowanie promptów (2026-11-17, 21:03)
+
+System: Windows.
 
 Utworzenie tego pliku.
 
+### 14. Uzupełnienie historii (2026-11-17, 21:21)
+
+System: macOS.
+
+Porównanie pliku z sesją na macOS i dopisanie wpisów 4–12 oraz tego wpisu.
+
 ## Uwagi
 
-- Między 24.10 a 17.11 kod zmieniono poza tą sesją (m.in. podział na dwie bazy: `users.db` i `messages.db`).
-  Tych zmian nie ma w tabeli, bo nie powstały z powyższych promptów.
+- Prompty 1–3 i 13 wykonano na Windows, a prompty 4–12 i 14 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`).
