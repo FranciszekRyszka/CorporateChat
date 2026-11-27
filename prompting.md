@@ -21,6 +21,9 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 14 | 2026-11-17, 21:21 | „sprawdz plik prompting.md ktory dotyczy historii promptow dla tego projektu. Porownaj go ze stanem obecnej sesji i ewentualnie dopisz dodatkowe rzeczy…” | Dopisane wpisy 4–12 i 14 |
 | 15 | 2026-11-17, 21:32 | „Zachowuj się jak Red Teamer/specjalista od cyberbezpieczeństwa z 10 letnim doswiadczeniem. Przeprowadz statyczna analize kodu (SAST) i wskaz luki z listy OWASP Top 10…” | Raport `owasp.md`: 22 znaleziska w 10 kategoriach OWASP Top 10:2025, potwierdzone PoC |
 | 16 | 2026-11-27, 18:08 | „Na podstawie pliku owasp.md przygotuj automatyczne testy np. w pythonie. Weź pod uwagę również możliwosc ataków typu Cross-Site Scripting (XSS)…” | 126 testów bezpieczeństwa (`test_security_owasp.py`, `test_security_xss.py`), w tym XSS w przeglądarce (Playwright) |
+| 17 | 2026-11-27, 18:23 | „Jak mogę testować tą aplikację ze znacznikiem browser? Czy przy takim tescie aplikacja powinna być uruchomiona?” | Instrukcja uruchamiania testów `-m browser`; aplikacji nie trzeba uruchamiać |
+| 18 | 2026-11-27, 18:25 | „dodaj poprzednią wiadomosc do prompting.md” | Dopisane wpisy 17 i 18 |
+| 19 | 2026-11-27, 18:26 | „chce, zebys przetestowal ta aplikacje tymi testami, zarowno browser jak i security. Jezeli sa jeszcze inne testy, chcialbym, zebys je rowniez wykonal…” | Uruchomione wszystkie testy: 113 passed, 33 xfailed (otwarte luki), 0 failed |
 
 ## Szczegóły
 
@@ -155,7 +158,44 @@ System: Windows.
 - `playwright` w `requirements-dev.txt`, znaczniki `security` i `browser` w `pytest.ini`, sekcja w README.
 - Bez zmian w kodzie aplikacji.
 
+### 17. Uruchamianie testów przeglądarkowych (2026-11-27, 18:23)
+
+System: Windows.
+
+Pytanie, bez zmian w plikach. Odpowiedź:
+
+- Uruchomienie: `python -m pytest -m browser -v` (4 testy), pojedynczy test przez `-k`, np. `-k websocket`.
+- Aplikacji nie trzeba uruchamiać: fixture `live_server` w `tests/test_security_xss.py` dla każdego testu
+  czyści tymczasowe bazy, startuje własny serwer Uvicorn na losowym wolnym porcie i zatrzymuje go po teście.
+  Działająca aplikacja na porcie 8000 nie przeszkadza, a `users.db` i `messages.db` pozostają nietknięte.
+- Przeglądarka: Chromium z Playwrighta, a gdy go nie ma – Edge lub Chrome; na macOS może być potrzebne
+  `python -m playwright install chromium`. Bez przeglądarki testy są pomijane (`skipped`, widać je z `-rs`).
+- Podgląd w oknie: zmienna `PWDEBUG=1` (okno przeglądarki i Playwright Inspector, krokowanie przyciskiem „Resume”).
+
+### 18. Dopisanie pytania do historii (2026-11-27, 18:25)
+
+System: Windows.
+
+Dopisanie wpisów 17 i 18.
+
+### 19. Uruchomienie wszystkich testów (2026-11-27, 18:26)
+
+System: Windows.
+
+Bez zmian w kodzie. Wyniki:
+
+| Grupa | Polecenie | Wynik |
+|---|---|---|
+| Przeglądarkowe (XSS, Playwright na Edge) | `python -m pytest -m browser` | 4 passed |
+| Bezpieczeństwa bez przeglądarki | `python -m pytest -m "security and not browser"` | 89 passed, 33 xfailed |
+| Funkcjonalne (`test_api.py`, `test_databases.py`, `test_websocket.py`) | `python -m pytest -m "not security"` | 20 passed |
+| Całość | `python -m pytest` | 113 passed, 33 xfailed, 0 failed |
+
+- Brak podatności XSS (wszystkie testy XSS, w tym przeglądarkowe, przechodzą).
+- 33 `xfailed` to luki z `owasp.md`, które nadal są otwarte (A01–A10, m.in. brak uwierzytelniania i usunięcie
+  pokoju domyślnego nickiem `system`); żadna nie została naprawiona od czasu raportu.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15 i 16 wykonano na Windows, a prompty 4–12 i 14 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–19 wykonano na Windows, a prompty 4–12 i 14 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`).
