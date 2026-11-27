@@ -19,6 +19,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 12 | 2026-11-15, 15:27 | „usuń gałąź dodanie-brakujacych-modulow” | Usunięta lokalna gałąź |
 | 13 | 2026-11-17, 21:03 | „Zrob podsumowanie tych promptow i zapisz to do pliku prompting.md…” | Ten plik |
 | 14 | 2026-11-17, 21:21 | „sprawdz plik prompting.md ktory dotyczy historii promptow dla tego projektu. Porownaj go ze stanem obecnej sesji i ewentualnie dopisz dodatkowe rzeczy…” | Dopisane wpisy 4–12 i 14 |
+| 15 | 2026-11-17, 21:32 | „Zachowuj się jak Red Teamer/specjalista od cyberbezpieczeństwa z 10 letnim doswiadczeniem. Przeprowadz statyczna analize kodu (SAST) i wskaz luki z listy OWASP Top 10…” | Raport `owasp.md`: 22 znaleziska w 10 kategoriach OWASP Top 10:2025, potwierdzone PoC |
 
 ## Szczegóły
 
@@ -124,7 +125,20 @@ System: macOS.
 
 Porównanie pliku z sesją na macOS i dopisanie wpisów 4–12 oraz tego wpisu.
 
+### 15. Analiza bezpieczeństwa SAST (2026-11-17, 21:32)
+
+System: Windows.
+
+- Ręczny przegląd kodu (commit `772c89b`) w roli red teamera, klasyfikacja według OWASP Top 10:2025
+  (z odpowiednikami z 2021) i CWE, z oceną krytyczności, miejscem w kodzie, PoC i zaleceniem naprawy.
+- Znaleziska potwierdzone lokalnym PoC (`TestClient` na tymczasowych bazach, bez zmian w kodzie i w `users.db` / `messages.db`).
+- Najważniejsze: brak uwierzytelniania (tożsamość z nagłówka `X-Username`), usunięcie pokoi domyślnych
+  nickiem `system` (wbrew README), odczyt wszystkich pokoi bez logowania, Cross-Site WebSocket Hijacking,
+  DNS rebinding, brak rate limitingu, wyścig zwracający błąd 500.
+- Wyniki negatywne: brak SQL Injection, XSS i path traversal.
+- Plan naprawy w kolejności priorytetów.
+
 ## Uwagi
 
-- Prompty 1–3 i 13 wykonano na Windows, a prompty 4–12 i 14 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13 i 15 wykonano na Windows, a prompty 4–12 i 14 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`).
