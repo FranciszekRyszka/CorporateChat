@@ -24,6 +24,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 17 | 2026-11-27, 18:23 | „Jak mogę testować tą aplikację ze znacznikiem browser? Czy przy takim tescie aplikacja powinna być uruchomiona?” | Instrukcja uruchamiania testów `-m browser`; aplikacji nie trzeba uruchamiać |
 | 18 | 2026-11-27, 18:25 | „dodaj poprzednią wiadomosc do prompting.md” | Dopisane wpisy 17 i 18 |
 | 19 | 2026-11-27, 18:26 | „chce, zebys przetestowal ta aplikacje tymi testami, zarowno browser jak i security. Jezeli sa jeszcze inne testy, chcialbym, zebys je rowniez wykonal…” | Uruchomione wszystkie testy: 113 passed, 33 xfailed (otwarte luki), 0 failed |
+| 20 | 2026-11-27, 18:30 | „Zapisz wszystkie niezbędne informacje do pliku testing.md, wraz z informacjami o wykonanych testach. Zapisz tą wiadomosc, jak i kazda następną do pliku prompting.md” | Plik `testing.md` |
 
 ## Szczegóły
 
@@ -195,7 +196,17 @@ Bez zmian w kodzie. Wyniki:
 - 33 `xfailed` to luki z `owasp.md`, które nadal są otwarte (A01–A10, m.in. brak uwierzytelniania i usunięcie
   pokoju domyślnego nickiem `system`); żadna nie została naprawiona od czasu raportu.
 
+### 20. Dokumentacja testów (2026-11-27, 18:30)
+
+System: Windows.
+
+- `testing.md`: szybki start i tabela poleceń, struktura testów (146 w 5 plikach), izolacja baz testowych,
+  konwencja `xfail` dla otwartych luk i jak czytać wyniki, tabela testów OWASP z mapowaniem na `owasp.md`
+  i statusem, testy XSS w trzech warstwach, działanie testów przeglądarkowych i podgląd (`PWDEBUG`),
+  weryfikacja samych testów (`--runxfail`, testy mutacyjne), wyniki z wersjami środowiska, historia uruchomień.
+- Od tego promptu każdy kolejny prompt jest dopisywany do `prompting.md`.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–19 wykonano na Windows, a prompty 4–12 i 14 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20 wykonano na Windows, a prompty 4–12 i 14 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`).
