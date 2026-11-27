@@ -20,6 +20,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 13 | 2026-11-17, 21:03 | „Zrob podsumowanie tych promptow i zapisz to do pliku prompting.md…” | Ten plik |
 | 14 | 2026-11-17, 21:21 | „sprawdz plik prompting.md ktory dotyczy historii promptow dla tego projektu. Porownaj go ze stanem obecnej sesji i ewentualnie dopisz dodatkowe rzeczy…” | Dopisane wpisy 4–12 i 14 |
 | 15 | 2026-11-17, 21:32 | „Zachowuj się jak Red Teamer/specjalista od cyberbezpieczeństwa z 10 letnim doswiadczeniem. Przeprowadz statyczna analize kodu (SAST) i wskaz luki z listy OWASP Top 10…” | Raport `owasp.md`: 22 znaleziska w 10 kategoriach OWASP Top 10:2025, potwierdzone PoC |
+| 16 | 2026-11-27, 18:08 | „Na podstawie pliku owasp.md przygotuj automatyczne testy np. w pythonie. Weź pod uwagę również możliwosc ataków typu Cross-Site Scripting (XSS)…” | 126 testów bezpieczeństwa (`test_security_owasp.py`, `test_security_xss.py`), w tym XSS w przeglądarce (Playwright) |
 
 ## Szczegóły
 
@@ -138,7 +139,23 @@ System: Windows.
 - Wyniki negatywne: brak SQL Injection, XSS i path traversal.
 - Plan naprawy w kolejności priorytetów.
 
+### 16. Automatyczne testy bezpieczeństwa (2026-11-27, 18:08)
+
+System: Windows.
+
+- `tests/test_security_owasp.py` (45 testów): po jednym teście na każde znalezisko z `owasp.md`, z identyfikatorem
+  w nazwie. Testy sprawdzają zachowanie bezpiecznej aplikacji; 33 testy otwartych luk oznaczone `xfail(strict=True)`,
+  więc po naprawie luki pytest zgłosi `XPASS` i przypomni o zdjęciu znacznika.
+- `tests/test_security_xss.py` (81 testów): XSS w wiadomościach (REST i WebSocket), opisie pokoju, nicku, nazwie pokoju
+  i odbitych błędach; statyczne wyszukiwanie niebezpiecznych miejsc w JS (`innerHTML`, `eval`, `insertAdjacentHTML` itd.);
+  testy w prawdziwej przeglądarce (Playwright na Edge): historia, wiadomości na żywo, opis pokoju, „Załaduj starsze”.
+- Wynik: 113 testów przechodzi, 33 `xfailed` (otwarte luki). Brak podatności XSS.
+- Weryfikacja testów: każdy `xfail` zawodzi na asercji wykrywającej lukę (`--runxfail`); celowo wprowadzony XSS
+  (wiadomość i opis pokoju wstawiane jako HTML, w kopii projektu) testy wykryły w analizie statycznej i w przeglądarce.
+- `playwright` w `requirements-dev.txt`, znaczniki `security` i `browser` w `pytest.ini`, sekcja w README.
+- Bez zmian w kodzie aplikacji.
+
 ## Uwagi
 
-- Prompty 1–3, 13 i 15 wykonano na Windows, a prompty 4–12 i 14 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15 i 16 wykonano na Windows, a prompty 4–12 i 14 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`).

@@ -73,6 +73,22 @@ python -m pytest
 
 Testy używają osobnych, tymczasowych baz i nie ruszają `users.db` ani `messages.db`.
 
+### Testy bezpieczeństwa
+
+```bash
+python -m pytest -m security -rxX
+```
+
+- `tests/test_security_owasp.py` – po jednym teście na każde znalezisko z `owasp.md` (identyfikator w nazwie testu, np. `test_a01_1_...`).
+- `tests/test_security_xss.py` – Cross-Site Scripting: API, statyczna analiza frontendu i prawdziwa przeglądarka (Playwright).
+
+Testy opisują zachowanie bezpiecznej aplikacji. Luki jeszcze nienaprawione są oznaczone jako `xfail(strict=True)`:
+wynik `xfailed` oznacza, że luka nadal istnieje. Po naprawie test zaczyna przechodzić, pytest zgłasza `XPASS(strict)`
+jako błąd – wtedy usuń znacznik `known_vuln(...)` z testu i zaktualizuj `owasp.md`.
+
+Testy przeglądarkowe (`-m browser`) używają Chromium z Playwrighta, a gdy go nie ma – zainstalowanego Edge lub Chrome
+(`python -m playwright install chromium`, jeśli nie ma żadnej). Bez przeglądarki są pomijane.
+
 ## API
 
 Endpointy, które działają w imieniu użytkownika, przyjmują nick w nagłówku `X-Username`.
