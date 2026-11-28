@@ -32,6 +32,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 25 | 2026-11-28, 18:59 | „zrób commit i push” | Commit z naprawą luk, SSO i panelem administratora na `main`, push |
 | 26 | 2026-11-28, 22:50 | „Chciałbym, żebys sprawdził obecny kod. Dodaj funckję hashowania haseł użytkowników w bazie danych jeżeli tego brakuje” | Hashowanie Argon2id już było; dodane przeliczanie słabych hashy przy logowaniu i jawne parametry; 253 testy |
 | 27 | 2026-11-28, 23:14 | „zrób commit i push” | Commit z przeliczaniem hashy haseł na `main` i push |
+| 28 | 2026-11-28, 23:15 | „napraw niestabilny test test_admin_panel_in_browser” | Naprawiony wyścig w `static/admin.js` (formularz SSO nadpisywany spóźnioną odpowiedzią), deterministyczny test regresji; 253 testy |
+| 29 | 2026-11-28, 23:45 | „zrób commit i push” | Commit z naprawą wyścigu w panelu administratora na `main` i push |
 
 ## Szczegóły
 
@@ -333,7 +335,29 @@ System: Windows.
 - Commit „Przeliczanie hashy haseł przy logowaniu i jawne parametry Argon2id” bezpośrednio na `main`
   (zmiany z promptu 26 i ten wpis), push na GitHub. Bez plików baz i `.secret_key` w commicie.
 
+### 28. Niestabilny test panelu administratora (2026-11-28, 23:15)
+
+System: Windows.
+
+- Przyczyna: wyścig w samej aplikacji, a nie zależność od kolejności testów, jak błędnie podano w wpisie 26.
+  `showPanel()` w `static/admin.js` pokazywał panel przed wczytaniem konfiguracji SSO; gdy odpowiedź
+  `GET /admin/api/sso` przyszła po wpisaniu danych, `fillSsoForm()` nadpisywał pola wartościami z serwera
+  (pusta nazwa dostawcy → domyślne „SSO”). Dotyczyło to też prawdziwego administratora na wolnym łączu.
+- Poprawka: pola formularza SSO i przełącznik logowania hasłem zablokowane do czasu wczytania konfiguracji
+  (`setSsoFormDisabled()`), odblokowuje je `fillSsoForm()`.
+- Test: `test_admin_panel_in_browser` spowalnia odpowiedź konfiguracji SSO o 0,5 s (`monkeypatch` na `main._sso_view`),
+  więc wyścig jest odtwarzany za każdym razem. Przed poprawką: 3 z 3 failed; po poprawce: 5 z 5 passed.
+- Wynik: `-m browser` 7 passed (3 z 3 uruchomień), całość 253 passed (2 z 2).
+- Aktualizacja `testing.md`.
+
+### 29. Commit i push (2026-11-28, 23:45)
+
+System: Windows.
+
+- Commit „Naprawa wyścigu w formularzu SSO panelu administratora” bezpośrednio na `main`
+  (zmiany z promptu 28 i ten wpis), push na GitHub.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–27 wykonano na Windows, a prompty 4–12, 14, 21–25 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–29 wykonano na Windows, a prompty 4–12, 14, 21–25 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

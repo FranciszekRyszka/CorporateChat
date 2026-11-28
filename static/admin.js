@@ -107,6 +107,10 @@ async function showPanel() {
   $("adminName").textContent = me.username;
   $("sessionMinutes").textContent = me.session_minutes;
   $("adminAuth").classList.add("hidden");
+  // Formularz SSO jest zablokowany do czasu wczytania konfiguracji (odblokowuje go fillSsoForm),
+  // inaczej spóźniona odpowiedź serwera nadpisałaby to, co administrator zdążył już wpisać.
+  setSsoFormDisabled(true);
+  $("localLogin").disabled = true;
   $("panel").classList.remove("hidden");
   await Promise.all([loadUsers(), loadSso(), loadAdmins()]);
 }
@@ -152,6 +156,10 @@ const SOURCE_TEXT = {
   panel: "Dostawca jest ustawiony w tym panelu.",
 };
 
+function setSsoFormDisabled(disabled) {
+  for (const el of $("ssoForm").querySelectorAll("input, button")) el.disabled = disabled;
+}
+
 function fillSsoForm(config) {
   ssoConfig = config;
   $("ssoSource").textContent = SOURCE_TEXT[config.source] || "SSO nie jest skonfigurowane.";
@@ -166,7 +174,7 @@ function fillSsoForm(config) {
   $("ssoClaim").value = config.username_claim;
   $("ssoRedirect").value = config.redirect_uri;
   $("callbackUrl").textContent = config.callback_url;
-  for (const el of $("ssoForm").querySelectorAll("input, button")) el.disabled = config.managed_by_env;
+  setSsoFormDisabled(config.managed_by_env);
   if (config.secret_lost) {
     setResult("ssoResult", "Zapisanego sekretu nie da się odczytać (zmienił się klucz aplikacji) – wpisz go ponownie.", false);
   }

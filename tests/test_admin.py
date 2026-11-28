@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -415,8 +416,17 @@ def test_password_login_can_be_switched_off_in_panel(client, idp, panel_sso):
 # --- Przeglądarka ----------------------------------------------------------------------------------
 
 @pytest.mark.browser
-def test_admin_panel_in_browser(live_server, open_page, panel_sso, idp):
+def test_admin_panel_in_browser(live_server, open_page, panel_sso, idp, monkeypatch):
     """Pierwsze uruchomienie w przeglądarce: konto z kluczem, lista zalogowanych, spięcie z dostawcą."""
+    # Spowolniona konfiguracja SSO odtwarza wyścig: formularz pokazuje się, zanim przyjdą dane z serwera.
+    # Wcześniej spóźniona odpowiedź nadpisywała wpisane już pola (np. pustą nazwą dostawcy).
+    real_sso_view = main._sso_view
+
+    def slow_sso_view(*args, **kwargs):
+        time.sleep(0.5)
+        return real_sso_view(*args, **kwargs)
+
+    monkeypatch.setattr(main, "_sso_view", slow_sso_view)
     key = new_setup_key()
     as_user("ala")
     page = open_page(live_server + "/admin")
