@@ -12,23 +12,24 @@ Trzy warstwy:
    (Chromium z `playwright install chromium`, Edge albo Chrome).
 """
 import re
-import socket
-import threading
-import time
 from pathlib import Path
 from urllib.parse import quote
 
 import httpx
 import pytest
-import uvicorn
 
-import main
-from conftest import as_user
-from database import drop_all
+import services
+from conftest import TEST_PASSWORD, as_user
+from database import SessionLocal
 
 ROOT = Path(__file__).resolve().parents[1]
 INDEX_HTML = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-INDEX_JS = "\n".join(re.findall(r"<script[^>]*>(.*?)</script>", INDEX_HTML, re.S))
+ADMIN_HTML = (ROOT / "static" / "admin.html").read_text(encoding="utf-8")
+# Cały JavaScript frontendu: czat (app.js), panel administratora (admin.js) i ewentualne skrypty inline w HTML.
+INDEX_JS = "\n".join(
+    [(ROOT / "static" / name).read_text(encoding="utf-8") for name in ("app.js", "admin.js")]
+    + re.findall(r"<script[^>]*>(.*?)</script>", INDEX_HTML + ADMIN_HTML, re.S)
+)
 
 pytestmark = pytest.mark.security
 
@@ -59,19 +60,20 @@ def is_json(response) -> bool:
 
 @pytest.mark.parametrize("payload", XSS_PAYLOADS, ids=PAYLOAD_IDS)
 def test_xss_message_is_stored_verbatim_and_served_as_json(client, payload):
-    client.post("/rooms/general/join", headers=as_user("atakujacy"))
-    res = client.post("/rooms/general/messages", json={"text": payload}, headers=as_user("atakujacy"))
+    attacker = as_user("atakujacy")
+    client.post("/rooms/general/join", headers=attacker)
+    res = client.post("/rooms/general/messages", json={"text": payload}, headers=attacker)
     assert res.status_code == 201 and is_json(res)
-    history = client.get("/rooms/general/messages")
+    history = client.get("/rooms/general/messages", headers=attacker)
     assert is_json(history)
     assert history.json()[-1]["text"] == payload  # bez zmian - kodowanie to zadanie warstwy wyświetlania
 
 
 @pytest.mark.parametrize("payload", XSS_PAYLOADS, ids=PAYLOAD_IDS)
 def test_xss_message_over_websocket_is_delivered_as_data(client, payload):
-    with client.websocket_connect("/ws/general?username=ofiara") as victim:
+    with client.websocket_connect("/ws/general", headers=as_user("ofiara")) as victim:
         victim.receive_json()  # system: dołączenie ofiary
-        with client.websocket_connect("/ws/general?username=atakujacy") as attacker:
+        with client.websocket_connect("/ws/general", headers=as_user("atakujacy")) as attacker:
             victim.receive_json()  # system: dołączenie atakującego
             attacker.receive_json()
             attacker.send_text(payload)
@@ -81,16 +83,17 @@ def test_xss_message_over_websocket_is_delivered_as_data(client, payload):
 
 @pytest.mark.parametrize("payload", XSS_PAYLOADS, ids=PAYLOAD_IDS)
 def test_xss_in_username_is_rejected(client, payload):
-    assert client.post("/users", json={"username": payload}).status_code == 422
-    assert client.post("/rooms/general/join", headers={"X-Username": quote(payload)}).status_code == 422
+    assert client.post("/users", json={"username": payload, "password": TEST_PASSWORD}).status_code == 422
+    assert client.post("/auth/login", json={"username": payload, "password": TEST_PASSWORD}).status_code == 401
 
 
 @pytest.mark.parametrize("payload", XSS_PAYLOADS, ids=PAYLOAD_IDS)
-def test_xss_in_websocket_username_is_rejected(client, payload):
-    with client.websocket_connect(f"/ws/general?username={quote(payload)}") as ws:
-        with pytest.raises(Exception) as exc:
-            ws.receive_json()
-    assert getattr(exc.value, "code", None) == 4422
+def test_xss_in_websocket_username_is_ignored(client, payload):
+    """Nick z adresu WebSocketu nie trafia nigdzie – tożsamość i nick pochodzą z sesji."""
+    with client.websocket_connect(f"/ws/general?username={quote(payload)}", headers=as_user("ofiara")) as ws:
+        joined = ws.receive_json()
+    assert joined["text"] == "ofiara dołączył(a) do #general"
+    assert payload not in str(joined)
 
 
 @pytest.mark.parametrize("payload", XSS_PAYLOADS, ids=PAYLOAD_IDS)
@@ -102,7 +105,7 @@ def test_xss_in_room_description_is_served_as_json(client):
     payload = XSS_PAYLOADS[1]
     res = client.post("/rooms", json={"name": "xss", "description": payload}, headers=as_user("atakujacy"))
     assert res.status_code == 201 and res.json()["description"] == payload
-    rooms = client.get("/rooms")
+    rooms = client.get("/rooms", headers=as_user("ofiara"))
     assert is_json(rooms)
     assert any(r["description"] == payload for r in rooms.json())
 
@@ -120,7 +123,7 @@ def test_xss_in_room_description_is_served_as_json(client):
 def test_xss_reflected_in_errors_only_as_json(client, path):
     url = path.format(p=quote(XSS_PAYLOADS[0], safe=""))
     method = "DELETE" if url.startswith("/messages/") else "GET"
-    res = client.request(method, url)
+    res = client.request(method, url, headers=as_user("ala"))  # zalogowany, żeby dotrzeć do walidacji
     assert res.status_code >= 400
     assert is_json(res)  # przeglądarka nie zinterpretuje odbitego payloadu jako HTML
 
@@ -157,81 +160,41 @@ def test_xss_frontend_has_no_dangerous_dom_sink(sink):
 
 def test_xss_frontend_renders_user_data_as_text():
     # Dane z serwera trafiają do DOM przez textContent / createTextNode, a nie jako HTML.
-    for field in ["m.text", "m.user", "r.name", "r.description", "m.username"]:
+    # u.username, a.username, config.* – panel administratora (nicki użytkowników, ustawienia dostawcy).
+    for field in ["m.text", "m.user", "r.name", "r.description", "m.username", "u.username", "a.username",
+                  "config.provider_name", "config.issuer", "config.callback_url"]:
         uses = re.findall(rf"[^\n]*\b{re.escape(field)}\b[^\n]*", INDEX_JS)
         assert uses, field
         for line in uses:
             assert "innerHTML" not in line and "insertAdjacentHTML" not in line, line
 
 
-def test_xss_frontend_has_no_inline_event_handlers_in_markup():
-    markup = re.sub(r"<script[^>]*>.*?</script>", "", INDEX_HTML, flags=re.S)
+@pytest.mark.parametrize("html", [INDEX_HTML, ADMIN_HTML], ids=["index.html", "admin.html"])
+def test_xss_frontend_has_no_inline_event_handlers_in_markup(html):
+    markup = re.sub(r"<script[^>]*>.*?</script>", "", html, flags=re.S)
     assert not re.search(r"<[^>]+\son[a-z]+\s*=", markup, re.I)
 
 
 # --- 3. Prawdziwa przeglądarka (Playwright) -------------------------------------------------------
 
-@pytest.fixture(scope="module")
-def browser():
-    sync_api = pytest.importorskip("playwright.sync_api")
-    with sync_api.sync_playwright() as pw:
-        errors = []
-        for options in ({}, {"channel": "msedge"}, {"channel": "chrome"}):
-            try:
-                instance = pw.chromium.launch(**options)
-            except Exception as exc:  # brak tej przeglądarki - próbujemy następnej
-                errors.append(str(exc).splitlines()[0])
-                continue
-            yield instance
-            instance.close()
-            return
-        pytest.skip("Brak przeglądarki dla Playwrighta: " + "; ".join(errors))
-
-
-@pytest.fixture
-def live_server():
-    """Prawdziwy serwer Uvicorn na wolnym porcie, na pustych bazach testowych."""
-    drop_all()
-    main.manager.active.clear()
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started:
-        if time.monotonic() > deadline or not thread.is_alive():
-            pytest.fail("Serwer testowy nie wystartował")
-        time.sleep(0.05)
-    yield f"http://127.0.0.1:{port}"
-    server.should_exit = True
-    thread.join(timeout=10)
-
-
-@pytest.fixture
-def open_page(browser):
-    """Otwiera stronę czatu; zbiera okna dialogowe i błędy JS, żeby wykryć wykonanie payloadu."""
-    contexts = []
-
-    def _open(base_url: str):
-        context = browser.new_context()
-        contexts.append(context)
-        page = context.new_page()
-        page.dialogs = []
-        page.on("dialog", lambda d: (page.dialogs.append(d.message), d.dismiss()))
-        page.goto(base_url + "/")
-        return page
-
-    yield _open
-    for context in contexts:
-        context.close()
-
-
 def enter_room(page, nick: str, room: str) -> None:
-    page.fill("#nick", nick)
+    """Logowanie przez formularz (konto z hasłem TEST_PASSWORD) i wejście do pokoju."""
+    as_user(nick)  # zakłada konto, jeśli go nie ma
+    page.fill("#username", nick)
+    page.fill("#password", TEST_PASSWORD)
+    page.click("#loginBtn")
     page.locator("#rooms li", has_text=f"#{room}").first.click()
     page.wait_for_function("() => !document.getElementById('text').disabled")
+
+
+def seed_messages(nick: str, room: str, texts: list[str]) -> None:
+    """Zapisuje wiadomości z pominięciem limitu wiadomości HTTP, tą samą logiką co API."""
+    as_user(nick)
+    with SessionLocal() as db:
+        user = services._find_user(db, nick)
+        services.join_room(db, user.id, room)
+        for text in texts:
+            services.post_message(db, user.id, room, text)
 
 
 def assert_not_executed(page) -> None:
@@ -253,9 +216,10 @@ def message_texts(page) -> str:
 @pytest.mark.browser
 def test_xss_stored_in_history_does_not_execute_for_victim(live_server, open_page):
     with httpx.Client(base_url=live_server) as api:
-        api.post("/rooms/general/join", headers=as_user("atakujacy"))
+        attacker = as_user("atakujacy")
+        api.post("/rooms/general/join", headers=attacker)
         for payload in XSS_PAYLOADS:
-            assert api.post("/rooms/general/messages", json={"text": payload}, headers=as_user("atakujacy")).status_code == 201
+            assert api.post("/rooms/general/messages", json={"text": payload}, headers=attacker).status_code == 201
 
     victim = open_page(live_server)
     enter_room(victim, "ofiara", "general")
@@ -300,12 +264,8 @@ def test_xss_in_room_description_does_not_execute(live_server, open_page):
 @pytest.mark.browser
 def test_xss_in_older_history_page_does_not_execute(live_server, open_page):
     """Ścieżka "Załaduj starsze" wstawia wiadomości innym kodem niż bieżący czat."""
-    with httpx.Client(base_url=live_server) as api:
-        api.post("/rooms/general/join", headers=as_user("atakujacy"))
-        for payload in XSS_PAYLOADS:
-            api.post("/rooms/general/messages", json={"text": payload}, headers=as_user("atakujacy"))
-        for i in range(50):  # wypycha payloady poza pierwszą stronę historii
-            api.post("/rooms/general/messages", json={"text": f"wypełniacz {i}"}, headers=as_user("atakujacy"))
+    # 50 wypełniaczy wypycha payloady poza pierwszą stronę historii.
+    seed_messages("atakujacy", "general", XSS_PAYLOADS + [f"wypełniacz {i}" for i in range(50)])
 
     victim = open_page(live_server)
     enter_room(victim, "ofiara", "general")

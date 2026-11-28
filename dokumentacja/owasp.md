@@ -18,6 +18,9 @@ Dodatkowo nick `system` pozwala usunąć pokoje domyślne, które według README
 W obecnym stanie aplikacja **nie nadaje się do przechowywania informacji firmowych**, nawet w sieci
 wewnętrznej. Bez wdrożenia uwierzytelniania (punkt 1 planu naprawy) pozostałe poprawki mają ograniczoną wartość.
 
+> **Aktualizacja 2026-11-28:** luki zostały naprawione – zestawienie mechanizmów i testów jest w sekcji
+> [Status naprawy](#status-naprawy-2026-11-28). Opisy znalezisk poniżej dotyczą stanu sprzed naprawy (commit `772c89b`).
+
 | Kategoria OWASP 2025 | Znaleziska | Najwyższa ocena |
 |---|---|---|
 | A01 Broken Access Control | 5 | Krytyczna |
@@ -264,6 +267,54 @@ wewnętrznej. Bez wdrożenia uwierzytelniania (punkt 1 planu naprawy) pozostałe
 - **Naprawa:** łapać konkretne wyjątki i logować pozostałe na poziomie `warning`/`error`.
 
 ---
+
+## Status naprawy (2026-11-28)
+
+Naprawa według planu poniżej. Każde znalezisko ma test automatyczny w `tests/test_security_owasp.py`
+(identyfikator w nazwie testu); wszystkie testy przechodzą, żaden nie jest już oznaczony `known_vuln` (opis: `testing.md`).
+„Częściowo” oznacza, że kod robi swoją część, a reszta zależy od wdrożenia (Faza 3).
+
+| Znalezisko | Status | Mechanizm naprawy | Gdzie |
+|---|---|---|---|
+| A07-1 Brak uwierzytelniania | Naprawione | Konta z hasłem (Argon2id, 12-128 znaków), sesja w ciasteczku `HttpOnly; SameSite=Strict` (`Secure` przez HTTPS), w bazie tylko skrót SHA-256 tokenu, wygasanie po 12 h, nowy token przy logowaniu, wylogowanie unieważnia sesję i zamyka jej WebSockety. Tożsamość wyłącznie z sesji – `X-Username` i `?username=` są ignorowane. Ten sam komunikat i czas odpowiedzi dla złego nicku i hasła. Od 2026-11-28 także SSO przez OpenID Connect (Keycloak, Authentik): Authorization Code + PKCE, weryfikacja `id_token` (podpis z JWKS, `iss`, `aud`, `exp`, `nonce`), konto rozpoznawane po (`iss`, `sub`) bez przejmowania kont lokalnych; logowanie hasłem można wyłączyć (`LOCAL_LOGIN=0`) | `security.py`, `services.py` (`register_user`, `authenticate`, `login_with_identity`, sesje), `oidc.py`, `main.py` (`current_user`, `/auth/sso/*`) |
+| A01-1 Nick `system` | Naprawione | Zastrzeżone nicki blokowane w `normalize_username` (jedno miejsce dla wszystkich ścieżek, bez względu na wielkość liter); konto `system` bez hasła – nie da się na nie zalogować; pokoje domyślne z flagą `is_protected`, sprawdzaną w `delete_room` nawet dla sesji konta `system` | `services.py`, `models.py` |
+| A01-2 Odczyt bez autoryzacji | Naprawione | Wszystkie dane pokoi wymagają sesji; historia, lista członków i WebSocket – członkostwa | `services.py` (`_require_member`) |
+| A01-3 Pozorne członkostwo | Naprawione | Pokoje prywatne (`private: true`): niewidoczne dla obcych, samodzielne dołączenie odrzucane (`403`, WebSocket `4403`), członków dodaje właściciel (`POST /rooms/{room}/members`) | `services.py` (`join_room`, `add_member`) |
+| A01-4 Cross-Site WebSocket Hijacking | Naprawione | `Origin` musi zgadzać się z `Host` – inaczej odmowa przed `accept()` (HTTP 403). Ta sama kontrola dla `POST`/`DELETE` (CSRF), dodatkowo ciasteczko `SameSite=Strict` | `main.py` (`is_same_origin`, `security_middleware`) |
+| A01-5 IDOR i enumeracja | Naprawione | Najpierw uprawnienia: osoba spoza pokoju dostaje `404` tak jak dla nieistniejącej wiadomości; autor zawsze z sesji | `services.py` (`delete_message`) |
+| A02-1 DNS rebinding | Naprawione | `TrustedHostMiddleware` z listą `ALLOWED_HOSTS` (obcy `Host` → `400`) | `main.py` |
+| A02-2 Nagłówki bezpieczeństwa | Naprawione | CSP `default-src 'self'; script-src 'self'; frame-ancestors 'none'…` (bez `unsafe-inline` – JS i CSS przeniesione do `static/app.js` i `static/style.css`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP/CORP, HSTS przez HTTPS, `Cache-Control: no-store` dla API | `main.py` (`security_middleware`), `static/` |
+| A02-3 Publiczna dokumentacja API | Naprawione | `/docs`, `/redoc`, `/openapi.json` wyłączone; włącza je tylko `ENABLE_API_DOCS=1` | `main.py` |
+| A03-1 Zależności | Częściowo | Wersje bezpośrednich zależności przypięte (`==`), `pip-audit` w `requirements-dev.txt` (wynik: brak znanych podatności). Do zrobienia w CI: plik blokady ze skrótami dla zależności pośrednich (`pip-compile --generate-hashes` / `uv lock`), Dependabot | `requirements*.txt` |
+| A04-1 Transmisja otwartym tekstem | Częściowo | Kod: TLS przez `SSL_CERTFILE`/`SSL_KEYFILE`, HSTS i ciasteczko `Secure` przez HTTPS, `wss://` pod HTTPS, domyślnie tylko `127.0.0.1`. TLS na serwerze to część wdrożenia (reverse proxy) | `main.py`, README |
+| A04-2 Dane w spoczynku | Częściowo | Pliki baz obok kodu (nie w katalogu roboczym), uprawnienia `0600`; w bazie hash hasła i skrót tokenu zamiast sekretów. Szyfrowanie wolumenu to część wdrożenia | `database.py` |
+| A05-1 Znaki sterujące Unicode | Naprawione | Normalizacja NFC i usuwanie znaków `Cc`/`Cf`/`Co`/`Cs` (m.in. RLO, LRI, ZWSP, BOM, NUL) z wiadomości i opisów; zostaje ZWJ (emoji złożone) i nowa linia | `services.py` (`clean_text`) |
+| A06-1 Brak limitów | Naprawione | Limity w oknie czasowym (`429`): wiadomości REST i WebSocket, rejestracja, logowanie, tworzenie pokoi; ciało żądania do 64 KiB (`413`, także bez `Content-Length`), ramka WebSocket do 64 KiB. Limity w pamięci procesu – przy wielu instancjach przenieść na proxy | `security.py` (`RateLimiter`), `main.py` |
+| A06-2 Blokowanie pętli zdarzeń | Naprawione | W `async def` brak zapytań do bazy – wykonuje je `run_in_threadpool`; pozostałe endpointy to zwykłe `def` | `main.py` |
+| A06-3 Nicki a wielkość liter | Naprawione | Unikalny indeks na `lower(username)`, wyszukiwanie bez względu na wielkość liter (`Prezes` obok `prezes` → `409`) | `models.py`, `services.py` |
+| A06-4 Dwie bazy bez transakcji | Naprawione | Kolejność: najpierw pokój, potem jego wiadomości; osierocona wiadomość daje `404` zamiast `500`; przy starcie `hide_orphaned_messages` ukrywa wiadomości bez pokoju; `AUTOINCREMENT` – nowy pokój nie dostaje identyfikatora usuniętego | `services.py`, `models.py` |
+| A08-1 Trwałe usuwanie | Naprawione | Usuwanie logiczne (`deleted_at`, `deleted_by`): wiadomość znika z czatu, zostaje w bazie; dotyczy też wiadomości usuniętego pokoju. Okres retencji do ustalenia z polityką firmy | `services.py`, `models.py` |
+| A09-1 Brak logów | Naprawione | Dziennik audytu `corporatechat.audit` (JSON: zdarzenie, użytkownik, IP, obiekt): rejestracja, logowanie i nieudane logowanie, wylogowanie, tworzenie i usuwanie pokoi, dodanie członka, usunięcie wiadomości, odmowy `401` (z nieważną sesją) / `403`, limity `429`, odrzucone WebSockety i żądania CSRF. Odmowy na poziomie `WARNING`; bez treści wiadomości | `security.py` (`audit`), `main.py` |
+| A10-1 Wyścig check-then-insert | Naprawione | `IntegrityError` przechwytywany, `rollback()` i `409` (rejestracja, pokój, dodanie członka; dołączenie jest idempotentne) | `services.py` (`_commit_or_conflict`) |
+| A10-2 „Duch” w menedżerze połączeń | Naprawione | `manager.disconnect()` w `finally`; nieoczekiwany wyjątek logowany i zamknięcie kodem `1011`; menedżer połączeń chroniony blokadą (czytany też z puli wątków) | `main.py` (`websocket_endpoint`, `ConnectionManager`) |
+| A10-3 Ciche połykanie błędów | Naprawione | Każde szerokie `except` loguje błąd; `RuntimeError` nie jest już traktowany jak rozłączenie; nieobsłużony błąd HTTP zwraca JSON `500` bez szczegółów | `main.py` |
+
+**Uwaga przy wdrażaniu SSO (2026-11-28):** Authlib 1.9 przy domyślnych ustawieniach sprawdza w `id_token` tylko `iss`
+– claim `aud` weryfikuje dopiero z jawną regułą. Test `test_sso_invalid_token_is_rejected[wrong-audience]` wykazał,
+że bez niej przechodził token wydany dla innej aplikacji (`aud` bez naszego client_id). Reguły `iss`/`aud`/`sub`
+przekazuje teraz `oidc.id_token_rules` (OIDC Core 3.1.3.7; CWE-287).
+
+**Panel administratora (2026-11-28):** nowa powierzchnia ataku, zabezpieczona od początku: konto administratora tylko
+z jednorazowym kluczem instalacyjnym (konsola serwera, w bazie skrót), osobna sesja panelu z ponownym podaniem hasła
+(ciasteczko tylko dla `/admin`, 15 min bezczynności, maks. 4 h), kontrola roli przy każdym żądaniu (A01), limity prób
+(A07), opcjonalna lista sieci `ADMIN_ALLOWED_NETWORKS`, kontrola `Origin` (CSRF), dziennik audytu (A09), sekret klienta
+OIDC w bazie zaszyfrowany (A04). Test połączenia z dostawcą wysyła żądanie z serwera pod adres podany przez administratora
+(ryzyko SSRF, CWE-918) – ograniczone do `https://` (lub localhost), metody GET pod `.well-known`, bez przekierowań,
+z limitem czasu i bez zwracania surowej odpowiedzi. Testy: `tests/test_admin.py`.
+
+Wyniki negatywne z sekcji A05 (SQL Injection, XSS, path traversal) pozostają aktualne: SQL wyłącznie przez SQLAlchemy z parametrami,
+frontend wstawia dane tylko jako tekst (`textContent`, `createTextNode`, `replaceChildren`), pliki statyczne serwuje `StaticFiles`.
+Dodatkowo ciasteczko `HttpOnly` i ścisłe CSP ograniczają skutki ewentualnego przyszłego XSS.
 
 ## Plan naprawy (kolejność)
 

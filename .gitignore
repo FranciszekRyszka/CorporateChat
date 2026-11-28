@@ -25,3 +25,6 @@ env/
 # System
 .DS_Store
 Thumbs.db
+
+# Klucz aplikacji tworzony przy pierwszym starcie (security.load_secret_key)
+.secret_key

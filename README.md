@@ -1,36 +1,53 @@
 # CorporateChat
 
-Czat tekstowy z podziałem na pokoje projektowe, zbudowany na FastAPI, WebSocketach i SQLite (SQLAlchemy). Wersja robocza (MVP).
+Czat tekstowy dla pracowników z podziałem na pokoje projektowe, zbudowany na FastAPI, WebSocketach i SQLite (SQLAlchemy).
+Wersja po audycie bezpieczeństwa: luki z raportu `dokumentacja/owasp.md` są naprawione (szczegóły w sekcji „Status naprawy” raportu).
 
 ## Funkcje
 
-- Pokoje projektowe: domyślnie `general`, `projekt-alpha`, `projekt-beta`; użytkownicy mogą tworzyć własne, z opisem.
+- Konta z hasłem (Argon2id) i sesja w ciasteczku `HttpOnly`.
+- Logowanie przez firmowe SSO (OpenID Connect): Keycloak, Authentik i inni dostawcy OIDC.
+- Panel administratora (`/admin`): zalogowani użytkownicy, wylogowywanie, spięcie z dostawcą tożsamości.
+- Pokoje projektowe: domyślnie `general`, `projekt-alpha`, `projekt-beta`; użytkownicy tworzą własne, publiczne lub prywatne.
+- Pokoje prywatne: niewidoczne dla obcych, członków dodaje właściciel.
 - Wiadomości w czasie rzeczywistym (WebSocket), zapisywane w osobnej bazie SQLite.
-- Historia z paginacją ("Załaduj starsze").
-- Członkostwo w pokojach i licznik osób online.
-- Usuwanie wiadomości i pokoi zgodnie z uprawnieniami.
-- Interfejs w przeglądarce, bez dodatkowych zależności frontendowych.
+- Historia z paginacją („Załaduj starsze”), licznik osób online, lista członków.
+- Usuwanie wiadomości i pokoi zgodnie z uprawnieniami; usunięte wiadomości zostają w bazie do audytu.
+- Dziennik audytu zdarzeń bezpieczeństwa (JSON).
+- Interfejs w przeglądarce, bez zależności frontendowych i bez kodu z zewnętrznych serwerów.
 
 ## Reguły biznesowe
 
-- **Użytkownik**: identyfikowany nickiem (1-32 znaki: litery, cyfry, `.`, `-`, `_`). Konto zakłada się automatycznie przy pierwszym użyciu. Nick `system` jest zarezerwowany.
-- **Pokój**: nazwa 1-32 znaki (małe litery, cyfry, `-`, `_`), unikalna; opis do 200 znaków. Twórca zostaje właścicielem i członkiem pokoju.
-- **Usuwanie pokoju**: tylko właściciel; usuwa też historię. Połączeni użytkownicy dostają powiadomienie. Pokoje domyślne należą do użytkownika `system`, więc nie da się ich usunąć.
-- **Członkostwo**: pisać mogą tylko członkowie. Wejście do pokoju przez WebSocket automatycznie do niego dołącza; przez REST służy do tego `POST /rooms/{room}/join`.
-- **Wiadomość**: niepusta, maks. 2000 znaków. Usunąć ją może autor albo właściciel pokoju.
+- **Konto**: nick 1-32 znaki (litery, cyfry, `.`, `-`, `_`), unikalny bez względu na wielkość liter (`Ala` = `ala`).
+  Hasło 12-128 znaków, inne niż nick. Nick `system` jest zarezerwowany.
+- **Sesja**: po rejestracji lub logowaniu; ważna 12 godzin (`SESSION_TTL_HOURS`), kończy się wylogowaniem.
+  Tożsamość pochodzi wyłącznie z sesji – nick podany przez klienta nie ma znaczenia.
+- **Pokój**: nazwa 1-32 znaki (małe litery, cyfry, `-`, `_`), unikalna; opis do 200 znaków. Twórca zostaje właścicielem i członkiem.
+  Pokój publiczny widzą wszyscy zalogowani i każdy może do niego dołączyć; prywatny widzą tylko członkowie, a dodaje ich właściciel.
+- **Usuwanie pokoju**: tylko właściciel. Pokoi domyślnych nie da się usunąć. Połączeni użytkownicy dostają powiadomienie.
+- **Członkostwo**: czytać historię, widzieć członków i pisać mogą tylko członkowie. Wejście do pokoju publicznego przez WebSocket
+  automatycznie do niego dołącza; przez REST służy do tego `POST /rooms/{room}/join`.
+- **Wiadomość**: niepusta, maks. 2000 znaków. Znaki niewidoczne i sterujące (np. odwracające kierunek tekstu) są usuwane.
+  Usunąć ją może autor albo właściciel pokoju – znika z czatu, ale zostaje w bazie z datą i autorem usunięcia.
+- **Limity**: 20 wiadomości na 10 s na użytkownika, 10 nowych kont na godzinę z jednego adresu IP,
+  20 prób logowania na 5 min z jednego adresu IP, 10 nowych pokoi na godzinę na użytkownika; ciało żądania do 64 KiB.
 
-Reguły są zaimplementowane w `services.py`.
+Reguły są zaimplementowane w `services.py`, mechanizmy bezpieczeństwa w `security.py` i `main.py`.
 
 ## Struktura projektu
 
 ```
-main.py            # aplikacja FastAPI: endpointy REST, WebSocket, menedżer połączeń
-services.py        # logika biznesowa i walidacja
-models.py          # modele ORM: users, rooms, room_members (baza 1), messages (baza 2)
+main.py            # aplikacja FastAPI: endpointy REST, WebSocket, middleware bezpieczeństwa, menedżer połączeń
+services.py        # logika biznesowa, walidacja i autoryzacja
+security.py        # hasła (Argon2id), tokeny sesji, limity zapytań, dziennik audytu
+oidc.py            # logowanie SSO (OpenID Connect): konfiguracja, weryfikacja id_token, test połączenia
+models.py          # modele ORM: users, user_identities, sessions, rooms, room_members, admins, admin_sessions,
+                   #   admin_setup_keys, app_settings (baza 1), messages (baza 2)
 schemas.py         # schematy Pydantic odpowiedzi/żądań
 database.py        # dwie bazy: silniki SQLAlchemy i wspólna sesja
-static/index.html  # interfejs czatu
+static/            # interfejs: czat (index.html, app.js, style.css), panel (admin.html, admin.js, admin.css)
 tests/             # testy pytest
+dokumentacja/      # raport OWASP, opis testów, historia promptów, założenia projektu
 ```
 
 ## Uruchomienie
@@ -45,18 +62,161 @@ pip install -r requirements.txt
 python main.py
 ```
 
-Następnie otwórz http://127.0.0.1:8000. Aby sprawdzić czat, otwórz dwie karty z różnymi nickami.
+Następnie otwórz http://127.0.0.1:8000 i załóż konto. Aby sprawdzić czat, otwórz drugie okno prywatne (osobne ciasteczka)
+i załóż drugie konto.
 
-Aplikacja korzysta z dwóch baz danych, tworzonych automatycznie przy starcie:
+Aplikacja korzysta z dwóch baz danych, tworzonych automatycznie przy starcie obok kodu aplikacji:
 
 | Plik | Zmienna środowiskowa | Tabele |
 |---|---|---|
-| `users.db` | `USERS_DATABASE_URL` | `users` (id, nick), `rooms` (id, nazwa, opis, właściciel), `room_members` (członkostwo) |
-| `messages.db` | `MESSAGES_DATABASE_URL` | `messages` (id, `user_id`, `room_id`, treść, czas wysłania) |
+| `users.db` | `USERS_DATABASE_URL` | `users` (id, nick, hash hasła), `user_identities` (konta SSO: issuer, sub), `sessions` (skróty tokenów sesji), `rooms` (id, nazwa, opis, właściciel, prywatny, chroniony), `room_members` (członkostwo) |
+| `messages.db` | `MESSAGES_DATABASE_URL` | `messages` (id, `user_id`, `room_id`, treść, czas wysłania, czas i autor usunięcia) |
 
-Inną lokalizację (lub inną bazę obsługiwaną przez SQLAlchemy) ustawisz zmienną, np. `MESSAGES_DATABASE_URL=sqlite:///./archiwum.db`.
+Inną lokalizację (lub inną bazę obsługiwaną przez SQLAlchemy) ustawisz zmienną, np. `MESSAGES_DATABASE_URL=sqlite:////srv/chat/messages.db`.
+Na Linuksie i macOS pliki baz dostają uprawnienia `0600` (tylko konto, na którym działa serwer).
 
-`messages.user_id` i `messages.room_id` wskazują na rekordy w drugiej bazie, więc nie są kluczami obcymi. Spójność pilnuje aplikacja: usunięcie pokoju usuwa też jego wiadomości.
+`messages.user_id` i `messages.room_id` wskazują na rekordy w drugiej bazie, więc nie są kluczami obcymi. Spójność pilnuje aplikacja:
+usunięcie pokoju ukrywa jego wiadomości, a przy starcie ukrywane są wiadomości, których pokój nie istnieje.
+
+**Aktualizacja ze starszej wersji:** schemat baz się zmienił, a aplikacja nie ma migracji. Przy starcie ze starymi plikami
+zgłosi błąd z nazwą brakującej kolumny – usuń wtedy `users.db` i `messages.db` (dane zostaną utracone).
+
+### Konfiguracja
+
+| Zmienna | Domyślnie | Znaczenie |
+|---|---|---|
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Nazwy hostów, pod którymi serwer odpowiada (ochrona przed DNS rebinding); na serwerze np. `chat.firma.pl` |
+| `COOKIE_SECURE` | `auto` | Flaga `Secure` ciasteczka sesji: `auto` – gdy żądanie przyszło przez HTTPS, `1` – zawsze, `0` – nigdy |
+| `SESSION_TTL_HOURS` | `12` | Czas ważności sesji |
+| `ENABLE_API_DOCS` | wyłączone | `1` włącza `/docs`, `/redoc` i `/openapi.json` (tylko do pracy lokalnej) |
+| `LOCAL_LOGIN` | `1` | `0` wyłącza konta lokalne (rejestracja i logowanie hasłem) – zostaje tylko SSO |
+| `OIDC_*` | brak | Logowanie SSO – patrz niżej (można też ustawić w panelu administratora) |
+| `SECRET_KEY` | plik `.secret_key` | Klucz aplikacji (min. 32 znaki): podpisuje ciasteczko logowania SSO i szyfruje sekret klienta zapisany w panelu. Bez zmiennej aplikacja tworzy przy pierwszym starcie plik `.secret_key` (uprawnienia `0600`, w `.gitignore`); ścieżkę zmienia `SECRET_KEY_FILE` |
+| `ADMIN_ALLOWED_NETWORKS` | bez ograniczeń | Sieci, z których dostępny jest panel administratora, np. `10.0.0.0/8,192.168.1.0/24`; spoza nich panel odpowiada `404` |
+| `ADMIN_SESSION_MINUTES` | `15` | Bezczynność, po której wygasa sesja panelu (najpóźniej po 4 h od zalogowania) |
+| `SSL_CERTFILE`, `SSL_KEYFILE` | brak | Certyfikat i klucz TLS dla `python main.py` (HTTPS i `wss://` bez reverse proxy) |
+| `PORT` | `8000` | Port dla `python main.py` |
+| `USERS_DATABASE_URL`, `MESSAGES_DATABASE_URL` | pliki obok kodu | Adresy baz danych |
+
+### Logowanie przez SSO (Keycloak, Authentik)
+
+Aplikacja obsługuje dowolnego dostawcę OpenID Connect: przepływ Authorization Code z PKCE (S256), biblioteka Authlib.
+Weryfikowany jest `id_token`: podpis kluczem dostawcy (JWKS), `iss`, `aud` (musi zawierać nasz client_id), `exp`
+i `nonce`; `state` chroni przed CSRF przy logowaniu. Na ekranie logowania pojawia się przycisk „Zaloguj przez …”.
+
+| Zmienna | Wymagana | Znaczenie |
+|---|---|---|
+| `OIDC_ISSUER` | tak | Adres dostawcy (`https://`), z którego pobierana jest konfiguracja `/.well-known/openid-configuration` |
+| `OIDC_CLIENT_ID` | tak | Identyfikator klienta (aplikacji) u dostawcy |
+| `OIDC_CLIENT_SECRET` | dla klienta poufnego | Sekret klienta; bez niego klient publiczny (zabezpieczony samym PKCE) |
+| `SECRET_KEY` | zalecana | Min. 32 znaki; podpisuje ciasteczko na czas logowania. Bez niej używany jest plik `.secret_key` (patrz „Konfiguracja”); przy kilku instancjach każda musi mieć ten sam klucz. Wygenerujesz go: `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `OIDC_PROVIDER_NAME` | nie | Nazwa na przycisku, np. `Keycloak` (domyślnie `SSO`) |
+| `OIDC_REDIRECT_URI` | nie | Adres powrotu, gdy serwer nie zna swojego publicznego adresu (np. za proxy); domyślnie `<adres aplikacji>/auth/sso/callback` |
+| `OIDC_SCOPES` | nie | Domyślnie `openid profile email` (musi zawierać `openid`) |
+| `OIDC_USERNAME_CLAIM` | nie | Claim z nickiem, domyślnie `preferred_username` |
+
+Zamiast zmiennych środowiskowych dostawcę można ustawić w panelu administratora (sekcja „Dostawca tożsamości”):
+te same pola, przycisk „Sprawdź połączenie” i adres powrotu do wpisania u dostawcy. Gdy ustawiono `OIDC_ISSUER`,
+zmienne mają pierwszeństwo, a panel pokazuje konfigurację tylko do odczytu.
+
+**Keycloak** (realm `firma`):
+
+1. *Clients → Create client*: typ *OpenID Connect*, Client ID np. `corporatechat`.
+2. *Client authentication*: **On** (klient poufny), *Standard flow*: **On**, pozostałe przepływy wyłączone.
+3. *Valid redirect URIs*: `https://chat.firma.pl/auth/sso/callback` (dokładny adres, bez `*`);
+   *Web origins*: `https://chat.firma.pl`.
+4. *Advanced → Proof Key for Code Exchange Code Challenge Method*: `S256`.
+5. Sekret z zakładki *Credentials* do `OIDC_CLIENT_SECRET`.
+
+```bash
+OIDC_ISSUER=https://keycloak.firma.pl/realms/firma
+OIDC_CLIENT_ID=corporatechat
+OIDC_CLIENT_SECRET=<sekret z Keycloaka>
+OIDC_PROVIDER_NAME=Keycloak
+SECRET_KEY=<losowe 32+ znaków>
+```
+
+**Authentik** (aplikacja o slugu `corporatechat`):
+
+1. *Applications → Providers → Create → OAuth2/OpenID Provider*: *Client type* **Confidential**,
+   *Redirect URIs*: `https://chat.firma.pl/auth/sso/callback` (tryb *Strict*).
+2. *Signing Key*: wybierz certyfikat (np. *authentik Self-signed Certificate*) – tokeny podpisane RS256.
+   Bez klucza Authentik podpisuje tokeny sekretem klienta (HS256), czego aplikacja nie przyjmie.
+3. *Applications → Create*: slug `corporatechat`, provider z punktu 1; dostęp ogranicz w *Policy / Group bindings*.
+
+```bash
+OIDC_ISSUER=https://authentik.firma.pl/application/o/corporatechat/
+OIDC_CLIENT_ID=<Client ID z providera>
+OIDC_CLIENT_SECRET=<Client Secret z providera>
+OIDC_PROVIDER_NAME=Authentik
+SECRET_KEY=<losowe 32+ znaków>
+```
+
+**Konta SSO:**
+
+- Użytkownik jest rozpoznawany po parze (`iss`, `sub`), a nie po nicku czy e-mailu – zmiana nazwy u dostawcy
+  nie tworzy nowego konta. Nick jest ustalany przy pierwszym logowaniu z `preferred_username`.
+- Konto SSO **nie przejmuje** istniejącego konta lokalnego o tym samym nicku – dostaje wolny nick z przyrostkiem (`jan-2`).
+  Inaczej ktoś, kto u dostawcy nazwie się jak prezes, przejąłby jego lokalne konto.
+- Konto SSO nie ma hasła – nie da się na nie zalogować hasłem. Przy pełnym przejściu na SSO ustaw `LOCAL_LOGIN=0`.
+- Kto ma dostęp do czatu, decyduje dostawca (przypisanie aplikacji do grup w Keycloaku / Authentiku).
+- Wylogowanie kończy sesję w czacie, ale nie u dostawcy (brak RP-Initiated Logout) – na wspólnym komputerze
+  trzeba wylogować się też z Keycloaka / Authentika.
+
+### Panel administratora
+
+Adres: `/admin` (np. http://127.0.0.1:8000/admin).
+
+**Pierwsze uruchomienie.** Dopóki nie ma żadnego administratora, przy każdym starcie aplikacja wypisuje na konsolę
+(standardowe wyjście błędów) jednorazowy klucz instalacyjny:
+
+```
+========================================================================
+  CorporateChat – brak konta administratora
+
+  Klucz instalacyjny administratora (jednorazowy, ważny 24 h):
+
+      Xn3…
+
+  Otwórz /admin w przeglądarce i załóż konto administratora tym kluczem.
+========================================================================
+```
+
+W `/admin` wpisz klucz, nick i hasło – powstaje konto administratora. Klucz działa raz; każdy kolejny start bez
+administratora unieważnia poprzedni klucz i wypisuje nowy. Klucz nie trafia do dziennika audytu (logi mogą iść do SIEM),
+a w bazie jest tylko jego skrót. Nowy klucz można też wygenerować na serwerze: `python main.py admin-key`
+(np. po utracie dostępu do wszystkich kont administratora) albo w panelu – dla kolejnego administratora.
+
+**Co jest w panelu:**
+
+- **Zalogowani użytkownicy** – osoby z ważną sesją czatu: sposób logowania (hasło / SSO), liczba sesji, ostatnie logowanie,
+  pokoje, w których są teraz połączone. Przycisk „Wyloguj” kończy wszystkie sesje osoby i zamyka jej połączenia.
+- **Dostawca tożsamości (SSO)** – spięcie z Keycloakiem, Authentikiem lub innym dostawcą OIDC, test połączenia,
+  włączanie i wyłączanie logowania hasłem w czacie. Zmiany działają od razu, bez restartu.
+- **Administratorzy** – lista i jednorazowy klucz dla nowego administratora (pokazywany tylko raz).
+
+**Zabezpieczenia panelu:**
+
+- Osobne konto i osobna sesja: do panelu trzeba się zalogować hasłem administratora, nawet będąc zalogowanym w czacie
+  (sesja czatu ani SSO nie otwierają panelu). Konto administratora działa też, gdy SSO jest zepsute albo logowanie hasłem
+  w czacie jest wyłączone – to dostęp awaryjny.
+- Ciasteczko `admin_session`: tylko dla ścieżki `/admin`, `HttpOnly`, `SameSite=Strict`, bez daty ważności (znika po zamknięciu
+  przeglądarki); sesja wygasa po 15 min bezczynności i najpóźniej po 4 h.
+- Uprawnienia sprawdzane po stronie serwera przy każdym żądaniu; ten sam komunikat dla złego hasła i braku uprawnień.
+- Limity: 10 prób logowania i 5 prób użycia klucza na 15 min z jednego adresu IP.
+- `ADMIN_ALLOWED_NETWORKS` – panel tylko z wybranych sieci (spoza nich `404`); zalecane na serwerze.
+- Zmiany tylko z tej samej strony (kontrola `Origin`), ścisłe CSP, każda akcja w dzienniku audytu (bez kluczy i sekretów).
+- Sekret klienta OIDC zapisany w panelu jest w bazie zaszyfrowany kluczem aplikacji i nigdy nie wraca do przeglądarki.
+
+### Wdrożenie
+
+- Uruchamiaj za reverse proxy z TLS (nginx, Caddy, Traefik) albo z `SSL_CERTFILE` / `SSL_KEYFILE`. Proxy musi przekazywać
+  oryginalny nagłówek `Host` (sprawdzane `Origin` i `ALLOWED_HOSTS`) oraz `X-Forwarded-Proto` / `X-Forwarded-For`
+  (Uvicorn ufa im z `127.0.0.1`; inny adres proxy podaj w `--forwarded-allow-ips`).
+- Przy uruchomieniu przez `uvicorn main:app` dodaj `--ws-max-size 65536 --no-server-header` (przy `python main.py` są ustawione w kodzie).
+- Limity zapytań i połączenia WebSocket są w pamięci jednego procesu – uruchamiaj jedną instancję (jeden worker)
+  albo przenieś limity na proxy / do Redisa.
+- Dziennik audytu (logger `corporatechat.audit`, linie JSON na stderr) kieruj do SIEM; odmowy i limity mają poziom `WARNING`.
 
 Tryb deweloperski z automatycznym przeładowaniem:
 
@@ -71,7 +231,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Testy używają osobnych, tymczasowych baz i nie ruszają `users.db` ani `messages.db`.
+Testy używają osobnych, tymczasowych baz i nie ruszają `users.db` ani `messages.db`. Szczegóły: `dokumentacja/testing.md`.
 
 ### Testy bezpieczeństwa
 
@@ -79,35 +239,63 @@ Testy używają osobnych, tymczasowych baz i nie ruszają `users.db` ani `messag
 python -m pytest -m security -rxX
 ```
 
-- `tests/test_security_owasp.py` – po jednym teście na każde znalezisko z `owasp.md` (identyfikator w nazwie testu, np. `test_a01_1_...`).
+- `tests/test_security_owasp.py` – testy znalezisk z `dokumentacja/owasp.md` (identyfikator w nazwie testu, np. `test_a01_1_...`).
 - `tests/test_security_xss.py` – Cross-Site Scripting: API, statyczna analiza frontendu i prawdziwa przeglądarka (Playwright).
 
-Testy opisują zachowanie bezpiecznej aplikacji. Luki jeszcze nienaprawione są oznaczone jako `xfail(strict=True)`:
-wynik `xfailed` oznacza, że luka nadal istnieje. Po naprawie test zaczyna przechodzić, pytest zgłasza `XPASS(strict)`
-jako błąd – wtedy usuń znacznik `known_vuln(...)` z testu i zaktualizuj `owasp.md`.
+Testy opisują zachowanie bezpiecznej aplikacji. Nowo znalezioną, jeszcze nienaprawioną lukę oznacza się `known_vuln(...)`
+(`xfail(strict=True)`): wynik `xfailed` oznacza, że luka nadal istnieje, a po naprawie pytest zgłasza `XPASS(strict)` jako błąd –
+wtedy usuń znacznik i zaktualizuj `owasp.md`. Obecnie wszystkie luki są naprawione i żaden test nie ma tego znacznika.
 
 Testy przeglądarkowe (`-m browser`) używają Chromium z Playwrighta, a gdy go nie ma – zainstalowanego Edge lub Chrome
 (`python -m playwright install chromium`, jeśli nie ma żadnej). Bez przeglądarki są pomijane.
 
+Skan zależności pod kątem znanych podatności: `pip-audit -r requirements.txt -r requirements-dev.txt`.
+
 ## API
 
-Endpointy, które działają w imieniu użytkownika, przyjmują nick w nagłówku `X-Username`.
+Endpointy poza `/`, `/static/*`, `GET /auth/config`, `POST /users`, `POST /auth/login` i `/auth/sso/*` wymagają zalogowania (ciasteczko `session`).
+Żądania zmieniające dane (`POST`, `DELETE`) z obcej strony (nagłówek `Origin` innej domeny) są odrzucane.
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | `GET` | `/` | Interfejs czatu (HTML) |
-| `POST` | `/users` | Rejestracja / pobranie użytkownika, body: `{"username": "ala"}` |
-| `GET` | `/rooms` | Lista pokoi (opis, właściciel, liczba członków i osób online) |
-| `POST` | `/rooms` | Utworzenie pokoju, body: `{"name": "nazwa", "description": "..."}` |
-| `DELETE` | `/rooms/{room}` | Usunięcie pokoju (tylko właściciel) |
-| `GET` | `/rooms/{room}/members` | Członkowie pokoju ze statusem online |
-| `POST` | `/rooms/{room}/join` | Dołączenie do pokoju |
-| `GET` | `/rooms/{room}/messages?limit=50&before_id=` | Historia, od najstarszej; `before_id` do paginacji |
+| `POST` | `/users` | Rejestracja i zalogowanie, body: `{"username": "ala", "password": "..."}` |
+| `POST` | `/auth/login` | Logowanie, body jak wyżej; ustawia ciasteczko sesji |
+| `POST` | `/auth/logout` | Wylogowanie (unieważnia sesję i zamyka jej połączenia WebSocket) |
+| `GET` | `/auth/me` | Zalogowany użytkownik |
+| `GET` | `/auth/config` | Dostępne sposoby logowania: `{"local_login": true, "sso": {"name": "Keycloak", "login_url": "/auth/sso/login"}}` |
+| `GET` | `/auth/sso/login` | Przekierowanie do dostawcy SSO |
+| `GET` | `/auth/sso/callback` | Powrót od dostawcy; ustawia sesję i przekierowuje na `/` (przy błędzie na `/?sso=error`) |
+| `GET` | `/admin` | Panel administratora (HTML) |
+
+API panelu (`/admin/api/...`) wymaga sesji panelu (ciasteczko `admin_session`), poza `status`, `setup` i `login`:
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| `GET` | `/admin/api/status` | `{"setup_required": true}`, dopóki nie ma administratora |
+| `POST` | `/admin/api/setup` | Konto administratora, body: `{"setup_key": "...", "username": "...", "password": "..."}` |
+| `POST` | `/admin/api/login`, `/admin/api/logout` | Logowanie do panelu (hasło administratora) i wylogowanie |
+| `GET` | `/admin/api/me` | Zalogowany administrator i czas bezczynności sesji |
+| `GET` | `/admin/api/users` | Zalogowani użytkownicy |
+| `DELETE` | `/admin/api/users/{username}/sessions` | Wylogowanie użytkownika ze wszystkich urządzeń |
+| `GET` | `/admin/api/admins` | Administratorzy |
+| `POST` | `/admin/api/setup-keys` | Jednorazowy klucz dla nowego administratora |
+| `GET`, `PUT` | `/admin/api/sso` | Konfiguracja dostawcy tożsamości (sekret tylko do zapisu) |
+| `POST` | `/admin/api/sso/test` | Test połączenia z dostawcą |
+| `PUT` | `/admin/api/login-settings` | Logowanie hasłem w czacie, body: `{"local_login": false}` |
+| `GET` | `/rooms` | Pokoje publiczne i prywatne, do których należysz (opis, właściciel, prywatny, liczba członków i osób online) |
+| `POST` | `/rooms` | Utworzenie pokoju, body: `{"name": "nazwa", "description": "...", "private": false}` |
+| `DELETE` | `/rooms/{room}` | Usunięcie pokoju (tylko właściciel, nie dotyczy pokoi domyślnych) |
+| `GET` | `/rooms/{room}/members` | Członkowie pokoju ze statusem online (dla członków) |
+| `POST` | `/rooms/{room}/members` | Dodanie członka, body: `{"username": "ola"}` (tylko właściciel) |
+| `POST` | `/rooms/{room}/join` | Dołączenie do pokoju publicznego |
+| `GET` | `/rooms/{room}/messages?limit=50&before_id=` | Historia, od najstarszej; `before_id` do paginacji (dla członków) |
 | `POST` | `/rooms/{room}/messages` | Wysłanie wiadomości, body: `{"text": "..."}` (też trafia do WebSocketów) |
 | `DELETE` | `/messages/{id}` | Usunięcie wiadomości (autor lub właściciel pokoju) |
-| `WS` | `/ws/{room}?username=nick` | Połączenie z pokojem |
+| `WS` | `/ws/{room}` | Połączenie z pokojem (tożsamość z ciasteczka sesji) |
 
-Kody błędów: `403` brak uprawnień, `404` nie istnieje, `409` nazwa zajęta, `422` niepoprawne dane. Treść błędu: `{"detail": "opis"}`.
+Kody błędów: `401` brak lub nieważna sesja, `403` brak uprawnień, `404` nie istnieje, `409` nazwa zajęta,
+`413` za duże żądanie, `422` niepoprawne dane, `429` przekroczony limit. Treść błędu: `{"detail": "opis"}`.
 
 ### WebSocket
 
@@ -119,15 +307,18 @@ Po połączeniu serwer wysyła ostatnie 50 wiadomości, a potem zdarzenia na bie
 | `system` | Ktoś dołączył lub wyszedł |
 | `deleted` | Usunięto wiadomość o podanym `id` |
 | `room_deleted` | Pokój usunięto; serwer zamyka połączenie (kod 4410) |
-| `error` | Wiadomość odrzucona (np. pusta) |
+| `error` | Wiadomość odrzucona (np. pusta, za długa, przekroczony limit) |
 
-Gdy pokój nie istnieje albo nick jest niepoprawny, serwer zamyka połączenie z kodem `4000 + kod HTTP` (np. `4404`, `4422`).
-
-Dokumentacja interaktywna: http://127.0.0.1:8000/docs.
+Połączenie z obcej strony (`Origin` innej domeny) jest odrzucane przed nawiązaniem (HTTP 403). W pozostałych przypadkach
+serwer zamyka połączenie kodem `4000 + kod HTTP`: `4401` brak lub wygaśnięcie sesji (także po wylogowaniu),
+`4403` pokój prywatny, `4404` pokój nie istnieje.
 
 ## Ograniczenia
 
-- Brak uwierzytelniania: nick w nagłówku/parametrze nie jest weryfikowany, każdy może się podać za kogokolwiek.
+- SSO tylko przez OpenID Connect (bez SAML); jeden dostawca naraz; wylogowanie nie kończy sesji u dostawcy.
 - Brak migracji schematu (tabele tworzy `create_all` przy starcie); po zmianie modeli usuń `users.db` i `messages.db`.
-- Zapis do dwóch baz nie jest jedną transakcją: przy awarii w trakcie usuwania pokoju jego wiadomości mogą zostać usunięte, a pokój nie.
-- Zapytania do bazy są synchroniczne, a połączenia WebSocket trzymane w pamięci jednego procesu, więc aplikacja nie skaluje się na wiele instancji.
+- Zapis do dwóch baz nie jest jedną transakcją: przy awarii w trakcie usuwania pokoju jego wiadomości mogą pozostać widoczne
+  w bazie do następnego startu aplikacji, który je ukrywa. W czacie nie są widoczne, bo pokój już nie istnieje.
+- Pliki baz nie są szyfrowane – szyfrowanie zapewnia system (BitLocker, LUKS, FileVault) albo docelowo PostgreSQL.
+- Limity zapytań i połączenia WebSocket są w pamięci jednego procesu, więc aplikacja nie skaluje się na wiele instancji.
+- Usunięte wiadomości są przechowywane bez limitu czasu; okres retencji trzeba ustalić zgodnie z polityką firmy.

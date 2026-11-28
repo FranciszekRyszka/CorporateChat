@@ -1,6 +1,6 @@
 """Dwie bazy danych, silniki SQLAlchemy, fabryka sesji i zależność FastAPI dostarczająca sesję.
 
-- baza użytkowników (USERS_DATABASE_URL, domyślnie users.db): users, rooms, room_members
+- baza użytkowników (USERS_DATABASE_URL, domyślnie users.db): users, sessions, rooms, room_members
 - baza wiadomości (MESSAGES_DATABASE_URL, domyślnie messages.db): messages
 
 Jedna sesja obsługuje obie bazy: każdy model trafia do bazy według klasy bazowej,
@@ -8,12 +8,15 @@ z której dziedziczy (UsersBase albo MessagesBase).
 """
 import os
 from collections.abc import Iterator
+from pathlib import Path
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, inspect
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-USERS_DATABASE_URL = os.getenv("USERS_DATABASE_URL", "sqlite:///./users.db")
-MESSAGES_DATABASE_URL = os.getenv("MESSAGES_DATABASE_URL", "sqlite:///./messages.db")
+# Domyślne pliki baz leżą obok kodu, a nie w katalogu, z którego uruchomiono serwer (owasp.md A04-2).
+BASE_DIR = Path(__file__).resolve().parent
+USERS_DATABASE_URL = os.getenv("USERS_DATABASE_URL", f"sqlite:///{(BASE_DIR / 'users.db').as_posix()}")
+MESSAGES_DATABASE_URL = os.getenv("MESSAGES_DATABASE_URL", f"sqlite:///{(BASE_DIR / 'messages.db').as_posix()}")
 
 
 def _make_engine(url: str) -> Engine:
@@ -50,10 +53,41 @@ SessionLocal = sessionmaker(
     expire_on_commit=False,
 )
 
+_BASES = ((UsersBase, users_engine), (MessagesBase, messages_engine))
+
+
+def _restrict_file_permissions(engine: Engine) -> None:
+    """Plik bazy SQLite czytelny tylko dla konta, na którym działa serwer (owasp.md A04-2)."""
+    path = engine.url.database
+    if engine.url.get_backend_name() == "sqlite" and path and path != ":memory:" and os.name == "posix":
+        os.chmod(path, 0o600)
+
+
+def _check_schema(base: type[DeclarativeBase], engine: Engine) -> None:
+    """create_all nie dodaje kolumn do istniejących tabel; zamiast tajemniczych błędów SQL zgłaszamy jasny komunikat.
+
+    Sprawdzane przed create_all, żeby nie zmieniać bazy, której i tak nie da się użyć.
+    """
+    inspector = inspect(engine)
+    for table in base.metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue
+        existing = {column["name"] for column in inspector.get_columns(table.name)}
+        missing = sorted(set(table.columns.keys()) - existing)
+        if missing:
+            raise RuntimeError(
+                f"Nieaktualny schemat bazy ({engine.url.database}): w tabeli '{table.name}' brakuje kolumn "
+                f"{', '.join(missing)}. Aplikacja nie ma migracji – usuń pliki users.db i messages.db "
+                "(stracisz zapisane dane) i uruchom ją ponownie."
+            )
+
 
 def create_all() -> None:
-    UsersBase.metadata.create_all(users_engine)
-    MessagesBase.metadata.create_all(messages_engine)
+    for base, engine in _BASES:
+        _check_schema(base, engine)
+    for base, engine in _BASES:
+        base.metadata.create_all(engine)
+        _restrict_file_permissions(engine)
 
 
 def drop_all() -> None:

@@ -1,27 +1,157 @@
 import os
+import socket
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 import pytest
+import uvicorn
 
-# Bazy testowe muszą być ustawione przed importem `database`, który czyta adresy baz przy imporcie.
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+# Konfiguracja musi być ustawiona przed importem aplikacji, która czyta ją przy imporcie.
 _tmpdir = tempfile.mkdtemp(prefix="corporatechat-tests-")
 os.environ["USERS_DATABASE_URL"] = f"sqlite:///{Path(_tmpdir) / 'users.db'}"
 os.environ["MESSAGES_DATABASE_URL"] = f"sqlite:///{Path(_tmpdir) / 'messages.db'}"
+os.environ["ALLOWED_HOSTS"] = "testserver,127.0.0.1,localhost"  # testserver: domyślny Host w TestClient
+
+# Logowanie SSO przez testowego dostawcę OIDC (tests/fake_idp.py), uruchamianego przez fixture `idp`.
+from fake_idp import CLIENT_ID, CLIENT_SECRET, FakeIdP  # noqa: E402
+
+IDP_PORT = _free_port()
+os.environ["OIDC_ISSUER"] = f"http://localhost:{IDP_PORT}"
+os.environ["OIDC_CLIENT_ID"] = CLIENT_ID
+os.environ["OIDC_CLIENT_SECRET"] = CLIENT_SECRET
+os.environ["OIDC_PROVIDER_NAME"] = "Keycloak"
+os.environ["SECRET_KEY"] = "klucz-testowy-do-ciasteczka-sso-0123456789"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 import main  # noqa: E402
-from database import drop_all  # noqa: E402
+import services  # noqa: E402
+from database import SessionLocal, drop_all  # noqa: E402
+from models import User  # noqa: E402
+from security import hash_password  # noqa: E402
+
+TEST_PASSWORD = "Testowe-Haslo-2026"
+_TEST_PASSWORD_HASH = hash_password(TEST_PASSWORD)  # liczony raz – Argon2 celowo jest wolny
+
+
+def reset_app_state() -> None:
+    main.manager.clear()
+    for limiter in main.RATE_LIMITERS:
+        limiter.reset()
+    main.login_settings.panel_value = None
 
 
 @pytest.fixture
 def client():
     drop_all()
-    main.manager.active.clear()
+    reset_app_state()
     with TestClient(main.app) as test_client:  # lifespan tworzy tabele i domyślne pokoje
         yield test_client
 
 
 def as_user(username: str) -> dict:
+    """Nagłówki zalogowanego użytkownika (konto z hasłem TEST_PASSWORD, tworzone przy pierwszym użyciu).
+
+    Każde wywołanie to nowa sesja, jak po zalogowaniu. Nick przechodzi tę samą walidację co przy rejestracji,
+    więc zastrzeżonego nicku `system` nie da się tu użyć.
+    """
+    with SessionLocal() as db:
+        user = services._find_user(db, services.normalize_username(username))
+        if user is None:
+            user = User(username=username, password_hash=_TEST_PASSWORD_HASH)
+            db.add(user)
+            db.commit()
+        token = services.create_session(db, user.id)
+    return session_cookie(token)
+
+
+def session_cookie(token: str) -> dict:
+    return {"Cookie": f"{main.SESSION_COOKIE}={token}"}
+
+
+def forged_identity(username: str) -> dict:
+    """Stary sposób „logowania”: sam nick w nagłówku. Używany w testach, że to już nie działa (owasp.md A07-1)."""
     return {"X-Username": username}
+
+
+# --- Testowy dostawca OIDC -----------------------------------------------------------------------
+
+@pytest.fixture(scope="session")
+def _idp_server():
+    server = FakeIdP(IDP_PORT)
+    server.start()
+    yield server
+    server.stop()
+
+
+@pytest.fixture
+def idp(_idp_server):
+    """Testowy Keycloak; każdy test zaczyna od domyślnego użytkownika (jan.kowalski) i bez manipulacji."""
+    _idp_server.reset()
+    return _idp_server
+
+
+# --- Prawdziwy serwer i przeglądarka (testy z `@pytest.mark.browser`) ------------------------------
+
+@pytest.fixture(scope="module")
+def browser():
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as pw:
+        errors = []
+        for options in ({}, {"channel": "msedge"}, {"channel": "chrome"}):
+            try:
+                instance = pw.chromium.launch(**options)
+            except Exception as exc:  # brak tej przeglądarki - próbujemy następnej
+                errors.append(str(exc).splitlines()[0])
+                continue
+            yield instance
+            instance.close()
+            return
+        pytest.skip("Brak przeglądarki dla Playwrighta: " + "; ".join(errors))
+
+
+@pytest.fixture
+def live_server():
+    """Prawdziwy serwer Uvicorn na wolnym porcie, na pustych bazach testowych."""
+    drop_all()
+    reset_app_state()
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        if time.monotonic() > deadline or not thread.is_alive():
+            pytest.fail("Serwer testowy nie wystartował")
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+@pytest.fixture
+def open_page(browser):
+    """Otwiera stronę czatu; zbiera okna dialogowe i błędy JS, żeby wykryć wykonanie payloadu."""
+    contexts = []
+
+    def _open(base_url: str):
+        context = browser.new_context()
+        contexts.append(context)
+        page = context.new_page()
+        page.dialogs = []
+        page.on("dialog", lambda d: (page.dialogs.append(d.message), d.dismiss()))
+        page.goto(base_url + "/")
+        return page
+
+    yield _open
+    for context in contexts:
+        context.close()

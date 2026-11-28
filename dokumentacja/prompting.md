@@ -26,6 +26,10 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 19 | 2026-11-27, 18:26 | „chce, zebys przetestowal ta aplikacje tymi testami, zarowno browser jak i security. Jezeli sa jeszcze inne testy, chcialbym, zebys je rowniez wykonal…” | Uruchomione wszystkie testy: 113 passed, 33 xfailed (otwarte luki), 0 failed |
 | 20 | 2026-11-27, 18:30 | „Zapisz wszystkie niezbędne informacje do pliku testing.md, wraz z informacjami o wykonanych testach. Zapisz tą wiadomosc, jak i kazda następną do pliku prompting.md” | Plik `testing.md` |
 | 21 | 2026-11-28, 14:54 | „Utwórz katalog dokumentacja. Przenieś pliki owasp.md, prompting.md, testing.md oraz zalozenia.md do katalogu dokumentacja…” | Pliki `.md` w katalogu `dokumentacja/`, commit |
+| 22 | 2026-11-28, 17:52 | „Na podstawie pliku testing.md oraz owasp.md z folderu dokumentacja napraw kod aplikacji. Zwróć szczególną uwagę na kod, który piszesz…” | Naprawa 33 luk z `owasp.md`: logowanie z hasłem i sesje, autoryzacja, pokoje prywatne, CSRF/CSWSH, CSP, limity, audyt; 181 testów przechodzi |
+| 23 | 2026-11-28, 18:20 | „Przy odpaleniu aplikacji od razu dostaje komunikat: […] GET /rooms HTTP/1.1 401 Unauthorized […] Nie ma równiez zadnego logowania. Czy mozesz stworzyc formularz logowania i jednoczesnie dodac mozliwosc integracji np. z Keycloak'iem czy Authentikiem?” | Diagnoza: stara strona z pamięci podręcznej przeglądarki; logowanie SSO (OpenID Connect) dla Keycloaka i Authentika; 208 testów |
+| 24 | 2026-11-28, 18:42 | „Chciałbym, zebys dodal cos w stylu panelu admina, w ktorym mozliwe byloby sprawdzenie aktualnie zalogowanych uzytkownikow oraz mozliwosc spiecia aplikacji z zewnetrznym dostawca tozsamosci…” | Panel `/admin`: klucz instalacyjny przy pierwszym starcie, osobna sesja administratora, zalogowani użytkownicy, konfiguracja SSO; 251 testów |
+| 25 | 2026-11-28, 18:59 | „zrób commit i push” | Commit z naprawą luk, SSO i panelem administratora na `main`, push |
 
 ## Szczegóły
 
@@ -216,7 +220,92 @@ System: macOS.
 - Treść przeniesionych plików bez zmian (poza tym wpisem); pliki nie miały względnych linków, więc nic się nie zepsuło.
 - Commit z wiadomością „Przeniesienie plików md do katalogu dokumentacja w celu zwiększenia przejrzystości repozytorium”.
 
+### 22. Naprawa luk z raportu OWASP (2026-11-28, 17:52)
+
+System: macOS.
+
+Naprawa kodu według planu z `owasp.md`; testy z `testing.md` służyły jako specyfikacja (33 testy `xfail` miały zacząć przechodzić).
+
+- **Uwierzytelnianie (A07-1):** konta z hasłem Argon2id (`argon2-cffi`), sesja w ciasteczku `HttpOnly; SameSite=Strict`
+  (`Secure` przez HTTPS), w bazie skrót tokenu, wygasanie, wylogowanie. Nowe endpointy `POST /auth/login`, `POST /auth/logout`,
+  `GET /auth/me`; `POST /users` wymaga hasła. Nagłówek `X-Username` i `?username=` przestały działać.
+- **Autoryzacja (A01):** nick `system` zablokowany wszędzie, pokoje domyślne chronione flagą, odczyt tylko dla członków,
+  pokoje prywatne z zapraszaniem (`POST /rooms/{room}/members`), `404` zamiast `403` dla cudzych wiadomości.
+- **Przeglądarka (A01-4, A02):** kontrola `Origin` dla WebSocketu i `POST`/`DELETE` (CSWSH, CSRF), `TrustedHostMiddleware`,
+  nagłówki bezpieczeństwa ze ścisłym CSP – JS i CSS przeniesione z `index.html` do `static/app.js` i `static/style.css`,
+  `/docs` wyłączone domyślnie. Nowy interfejs logowania i pokoi prywatnych.
+- **Odporność (A06, A10):** limity zapytań (`security.py`), limit ciała żądania i ramki WebSocket, zapytania do bazy poza pętlą
+  zdarzeń, unikalne nicki bez względu na wielkość liter, obsługa wyścigów (`409`), osieroconych wiadomości i błędów w WebSocket.
+- **Integralność i logi (A08, A09):** usuwanie logiczne wiadomości, dziennik audytu w JSON; znaki niewidoczne usuwane z tekstu (A05-1).
+- **Zależności (A03-1):** wersje przypięte, `pip-audit` (brak znanych podatności).
+- **Testy:** znaczniki `known_vuln` usunięte; testy dostosowane do logowania (`as_user()` tworzy prawdziwą sesję), 35 nowych testów.
+  Wynik: 181 passed (w tym 4 w przeglądarce – zainstalowane Chromium dla Playwrighta). Dodatkowo sprawdzone: scenariusz
+  end-to-end w przeglądarce bez naruszeń CSP, test mutacyjny XSS, komunikat o starym schemacie na kopii baz.
+- **Znalezione przy samokontroli i poprawione:** limit ciała żądań bez `Content-Length` dawał `400` zamiast `413`,
+  sprawdzanie schematu po `create_all` zmieniało starą bazę, menedżer połączeń bez blokady był czytany z puli wątków,
+  wizyty bez logowania zaśmiecały dziennik audytu.
+- Dokumentacja: README (konfiguracja, wdrożenie, API), sekcja „Status naprawy” w `owasp.md`, `testing.md`.
+- Częściowo, zależne od wdrożenia: TLS (A04-1), szyfrowanie dysku (A04-2), plik blokady zależności ze skrótami (A03-1).
+- Stare `users.db` i `messages.db` są niezgodne z nowym schematem – aplikacja zgłasza to przy starcie; trzeba je usunąć.
+
+### 23. Formularz logowania i SSO – Keycloak, Authentik (2026-11-28, 18:20)
+
+System: macOS.
+
+- **Przyczyna 401 i braku formularza:** przeglądarka pokazywała starą wersję strony z pamięci podręcznej. Poprzednia
+  wersja wysyłała `index.html` bez `Cache-Control`, więc przeglądarka uznała ją heurystycznie za aktualną. Stara strona
+  nie miała logowania i co 5 s pytała o `/rooms`, na co nowy serwer odpowiadał `401`. Rozwiązanie od razu: odświeżenie
+  z pominięciem pamięci podręcznej (`Cmd+Shift+R` / `Ctrl+F5`). Na przyszłość pliki `static/` dostają `Cache-Control: no-cache`
+  (przeglądarka zawsze sprawdza, czy plik się zmienił). Formularz logowania istniał już od promptu 22.
+- **SSO przez OpenID Connect** (`oidc.py`, biblioteka Authlib): przepływ Authorization Code z PKCE S256, konfiguracja
+  zmiennymi `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_PROVIDER_NAME`, `SECRET_KEY`; jedna integracja
+  dla Keycloaka, Authentika i innych dostawców OIDC. Nowe endpointy `/auth/config`, `/auth/sso/login`, `/auth/sso/callback`,
+  przycisk „Zaloguj przez …” na ekranie logowania, `LOCAL_LOGIN=0` wyłącza logowanie hasłem.
+- **Konta SSO:** nowa tabela `user_identities` (`iss`, `sub`) – dodawana do istniejącej bazy, bez kasowania danych.
+  Zbieżny nick nie przejmuje konta lokalnego (przyrostek `-2`), konto SSO nie ma hasła.
+- **Znalezione przy testach:** Authlib domyślnie nie sprawdza `aud` w `id_token` – token wydany dla innej aplikacji
+  był przyjmowany. Naprawione jawnymi regułami `iss`/`aud`/`sub` (`oidc.id_token_rules`), opisane w `owasp.md`.
+- **Testy:** `tests/fake_idp.py` – testowy dostawca OIDC podpisujący tokeny RS256 (bez Dockera nie było prawdziwego
+  Keycloaka); `tests/test_sso.py` – 26 testów, w tym podrobiony podpis, obcy `aud`/`iss`, zły `nonce`, wygasły token,
+  login CSRF, ponowne użycie kodu i 2 testy w przeglądarce (aplikacja i dostawca jako różne witryny). Każde odrzucenie
+  sprawdzane jest z powodem. Wynik: 208 passed; `pip-audit` bez znanych podatności.
+- Nowe zależności (przypięte): `authlib`, `itsdangerous`, `httpx2`. README: konfiguracja SSO krok po kroku dla Keycloaka
+  i Authentika; aktualizacja `owasp.md` (A07-1) i `testing.md`.
+
+### 24. Panel administratora (2026-11-28, 18:42)
+
+System: macOS.
+
+- **Konto administratora z kluczem:** dopóki nie ma administratora, każdy start wypisuje na konsolę jednorazowy klucz
+  instalacyjny (ważny 24 h, w bazie skrót, nie trafia do logów). Kolejny start unieważnia poprzedni klucz. Awaryjnie
+  `python main.py admin-key`; kolejnych administratorów dodaje się kluczem wygenerowanym w panelu. Zużycie klucza
+  atomowe (dwie równoczesne próby nie utworzą dwóch kont).
+- **Zabezpieczenia panelu:** osobne konto i osobna sesja (ponowne hasło także dla zalogowanych w czacie), ciasteczko
+  `admin_session` tylko dla `/admin`, 15 min bezczynności i maks. 4 h, kontrola roli przy każdym żądaniu, ten sam komunikat
+  dla złego hasła i braku roli, limity prób, opcjonalna lista sieci `ADMIN_ALLOWED_NETWORKS` (spoza niej `404`),
+  kontrola `Origin`, ścisłe CSP, dziennik audytu wszystkich akcji.
+- **Zalogowani użytkownicy:** sesje czatu, sposób logowania (hasło / SSO), pokoje online; przycisk „Wyloguj” kończy
+  wszystkie sesje osoby i zamyka jej WebSockety.
+- **Spięcie z dostawcą tożsamości:** formularz dla Keycloaka, Authentika i innych dostawców OIDC, test połączenia
+  (z ograniczeniami przeciw SSRF), zmiana bez restartu, włączanie i wyłączanie logowania hasłem z blokadą przed odcięciem
+  wszystkich użytkowników. Sekret klienta zaszyfrowany w bazie (Fernet, klucz pochodny od klucza aplikacji), nigdy nie wraca
+  do przeglądarki. Zmienne `OIDC_*` mają pierwszeństwo – panel pokazuje je wtedy tylko do odczytu.
+- **Klucz aplikacji:** `SECRET_KEY` albo plik `.secret_key` tworzony przy pierwszym starcie (0600, w `.gitignore`) – wcześniej
+  bez zmiennej klucz był losowy przy każdym starcie.
+- **Baza:** tylko nowe tabele (`admins`, `admin_sessions`, `admin_setup_keys`, `app_settings`) – istniejące bazy działają bez zmian.
+- **Testy:** `tests/test_admin.py` – 42 testy (w tym 1 w przeglądarce, z payloadem XSS w nazwie dostawcy); analiza statyczna
+  XSS obejmuje `admin.js` i `admin.html`. Testy mutacyjne: usunięcie sprawdzania klucza, roli administratora, wymogu sesji panelu
+  i wstawianie nicku jako HTML – każde wykryte. Wynik: 251 passed; `pip-audit` bez znanych podatności.
+- Dokumentacja: README (panel, zabezpieczenia, API, zmienne), `testing.md`, notka w `owasp.md` („Status naprawy”).
+
+### 25. Commit i push (2026-11-28, 18:59)
+
+System: macOS.
+
+- Jeden commit na `main` ze zmianami z promptów 22–24 (naprawa luk z `owasp.md`, logowanie SSO, panel administratora)
+  i tym wpisem; push na GitHub. Przed commitem: 251 testów przechodzi, brak plików baz i `.secret_key` w repozytorium.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20 wykonano na Windows, a prompty 4–12, 14 i 21 w osobnej sesji Claude Code na macOS.
-- Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`).
+- Prompty 1–3, 13, 15–20 wykonano na Windows, a prompty 4–12, 14, 21–25 w osobnej sesji Claude Code na macOS.
+- Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

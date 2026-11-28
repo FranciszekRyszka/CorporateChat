@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>CorporateChat – panel administratora</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/admin.css">
+<script src="/static/admin.js" defer></script>
+</head>
+<body class="admin">
+<section id="adminAuth" class="hidden">
+  <div class="card">
+    <h1>Panel administratora</h1>
+
+    <form id="adminLogin" class="hidden">
+      <p class="hint">Zaloguj się kontem administratora. Hasło jest wymagane także wtedy, gdy jesteś zalogowany w czacie.</p>
+      <label for="loginUsername">Nick</label>
+      <input id="loginUsername" autocomplete="username" maxlength="32" required>
+      <label for="loginPassword">Hasło</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" maxlength="128" required>
+      <div class="buttons"><button type="submit">Zaloguj do panelu</button></div>
+      <button id="showSetup" type="button" class="link-button">Mam klucz instalacyjny – utwórz konto administratora</button>
+    </form>
+
+    <form id="adminSetup" class="hidden">
+      <p id="setupIntro" class="hint">Utwórz konto administratora. Klucz instalacyjny jest jednorazowy – pokazuje się
+        na konsoli serwera przy pierwszym uruchomieniu (albo generuje go inny administrator).</p>
+      <label for="setupKey">Klucz instalacyjny</label>
+      <input id="setupKey" type="password" autocomplete="off" maxlength="256" required>
+      <label for="setupUsername">Nick administratora</label>
+      <input id="setupUsername" autocomplete="username" maxlength="32" required>
+      <label for="setupPassword">Hasło (od 12 znaków)</label>
+      <input id="setupPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+      <div class="buttons"><button type="submit">Utwórz konto administratora</button></div>
+      <button id="showLogin" type="button" class="link-button">Mam już konto – zaloguj się</button>
+    </form>
+
+    <p id="authError" class="error" role="alert"></p>
+    <a class="back" href="/">← Wróć do czatu</a>
+  </div>
+</section>
+
+<div id="panel" class="hidden">
+  <header class="admin-header">
+    <h1>Panel administratora</h1>
+    <span class="who">Zalogowany: <strong id="adminName"></strong> · sesja wygasa po <span id="sessionMinutes"></span> min bezczynności</span>
+    <a href="/">Czat</a>
+    <button id="adminLogout" type="button">Wyloguj</button>
+  </header>
+
+  <main class="sections">
+    <section class="box">
+      <div class="box-head">
+        <h2>Zalogowani użytkownicy</h2>
+        <button id="refreshUsers" type="button">Odśwież</button>
+      </div>
+      <table>
+        <thead><tr><th>Użytkownik</th><th>Logowanie</th><th>Sesje</th><th>Ostatnie logowanie</th><th>Online w pokojach</th><th></th></tr></thead>
+        <tbody id="usersTable"></tbody>
+      </table>
+      <p id="usersEmpty" class="hint hidden">Nikt nie jest zalogowany.</p>
+    </section>
+
+    <section class="box">
+      <h2>Dostawca tożsamości (SSO)</h2>
+      <p id="ssoSource" class="hint"></p>
+      <form id="ssoForm">
+        <label class="check"><input id="ssoEnabled" type="checkbox"> Logowanie przez SSO włączone</label>
+        <label for="ssoName">Nazwa na przycisku</label>
+        <input id="ssoName" maxlength="40" placeholder="np. Keycloak">
+        <label for="ssoIssuer">Adres dostawcy (issuer)</label>
+        <input id="ssoIssuer" maxlength="255" placeholder="https://keycloak.firma.pl/realms/firma">
+        <p class="hint">Keycloak: <code>https://…/realms/&lt;realm&gt;</code> · Authentik: <code>https://…/application/o/&lt;slug&gt;/</code></p>
+        <label for="ssoClientId">Client ID</label>
+        <input id="ssoClientId" maxlength="255" autocomplete="off">
+        <label for="ssoClientSecret">Client secret</label>
+        <input id="ssoClientSecret" type="password" maxlength="1024" autocomplete="new-password">
+        <label class="check"><input id="ssoClearSecret" type="checkbox"> Usuń zapisany sekret (klient publiczny, samo PKCE)</label>
+        <details>
+          <summary>Ustawienia zaawansowane</summary>
+          <label for="ssoScopes">Zakresy</label>
+          <input id="ssoScopes" maxlength="255">
+          <label for="ssoClaim">Claim z nickiem</label>
+          <input id="ssoClaim" maxlength="64">
+          <label for="ssoRedirect">Adres powrotu (gdy serwer stoi za proxy)</label>
+          <input id="ssoRedirect" maxlength="255">
+        </details>
+        <p class="hint">Adres powrotu do wpisania u dostawcy (Valid redirect URI): <code id="callbackUrl"></code></p>
+        <div class="buttons">
+          <button id="testSso" type="button" class="secondary">Sprawdź połączenie</button>
+          <button id="saveSso" type="submit">Zapisz</button>
+        </div>
+      </form>
+      <p id="ssoResult" class="result" role="status"></p>
+
+      <h3>Logowanie hasłem w czacie</h3>
+      <label class="check"><input id="localLogin" type="checkbox"> Konta lokalne (nick i hasło) włączone</label>
+      <p id="localLoginNote" class="hint">Konto administratora loguje się do panelu zawsze – to dostęp awaryjny, gdy SSO nie działa.</p>
+      <p id="loginResult" class="result" role="status"></p>
+    </section>
+
+    <section class="box">
+      <h2>Administratorzy</h2>
+      <ul id="adminList"></ul>
+      <button id="newSetupKey" type="button" class="secondary">Wygeneruj klucz dla nowego administratora</button>
+      <div id="newKeyBox" class="hidden">
+        <p class="hint">Przekaż klucz nowemu administratorowi bezpiecznym kanałem. Jest jednorazowy, ważny
+          <span id="newKeyHours"></span> h i <strong>nie będzie pokazany ponownie</strong>.</p>
+        <code id="newKey" class="key"></code>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

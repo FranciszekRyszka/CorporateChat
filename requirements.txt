@@ -1,3 +1,9 @@
-fastapi
-uvicorn[standard]
-sqlalchemy>=2.0
+# Wersje przypięte (owasp.md A03-1). Aktualizacja: zmień wersję, uruchom testy i pip-audit.
+fastapi==0.162.7
+uvicorn[standard]==0.54.0
+sqlalchemy==2.1.8
+argon2-cffi==25.1.0
+# Logowanie SSO (OpenID Connect: Keycloak, Authentik): klient OIDC, podpisane ciasteczko logowania, klient HTTP.
+authlib==1.9.10
+itsdangerous==2.2.0
+httpx2==2.16.2

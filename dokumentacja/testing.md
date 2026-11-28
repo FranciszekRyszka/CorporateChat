@@ -6,7 +6,7 @@ Luki bezpieczeństwa, na których opierają się testy bezpieczeństwa, opisuje 
 ## Szybki start
 
 ```bash
-pip install -r requirements-dev.txt   # pytest, httpx, playwright
+pip install -r requirements-dev.txt   # pytest, httpx, playwright, pip-audit
 python -m pytest                       # wszystkie testy
 ```
 
@@ -24,18 +24,22 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | Testy pasujące do nazwy | `python -m pytest -k websocket` |
 | Pokaż pominięte / xfail / xpass | dodaj `-rsxX` |
 | Otwarte luki jako zwykłe błędy | `python -m pytest -m security --runxfail` |
+| Skan zależności (znane CVE) | `pip-audit -r requirements.txt -r requirements-dev.txt` |
 
 ## Struktura
 
 | Plik | Testy | Znaczniki | Zakres |
 |---|---|---|---|
-| `tests/conftest.py` | – | – | Tymczasowe bazy, fixture `client` (TestClient), helper `as_user()` |
-| `tests/test_api.py` | 11 | – | REST API i reguły biznesowe |
-| `tests/test_databases.py` | 3 | – | Podział danych na `users.db` i `messages.db` |
-| `tests/test_websocket.py` | 6 | – | Czat na żywo przez WebSocket |
-| `tests/test_security_owasp.py` | 45 | `security` | Znaleziska z `owasp.md` (A01–A10) |
-| `tests/test_security_xss.py` | 81 | `security`, 4 × `browser` | Cross-Site Scripting |
-| **Razem** | **146** | | |
+| `tests/conftest.py` | – | – | Tymczasowe bazy, fixture `client` (TestClient), `idp` (testowy dostawca OIDC), `live_server`, `browser`, `open_page`, helpery `as_user()`, `forged_identity()`, `session_cookie()` |
+| `tests/fake_idp.py` | – | – | Testowy dostawca OpenID Connect zamiast Keycloaka / Authentika |
+| `tests/test_api.py` | 15 | – | REST API, konta i sesje, reguły biznesowe, pokoje prywatne |
+| `tests/test_databases.py` | 4 | – | Podział danych na `users.db` i `messages.db`, przechowywanie haseł i tokenów |
+| `tests/test_websocket.py` | 7 | – | Czat na żywo przez WebSocket |
+| `tests/test_security_owasp.py` | 75 | `security` | Znaleziska z `owasp.md` (A01–A10) |
+| `tests/test_security_xss.py` | 82 | `security`, 4 × `browser` | Cross-Site Scripting (czat i panel administratora) |
+| `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
+| `tests/test_admin.py` | 42 | `security`, 1 × `browser` | Panel administratora |
+| **Razem** | **251** | | |
 
 Znaczniki są zarejestrowane w `pytest.ini`:
 
@@ -46,27 +50,44 @@ Znaczniki są zarejestrowane w `pytest.ini`:
 
 - `tests/conftest.py` przed importem aplikacji ustawia `USERS_DATABASE_URL` i `MESSAGES_DATABASE_URL` na pliki
   w nowym katalogu tymczasowym (`corporatechat-tests-*`).
-- Fixture `client` przed każdym testem kasuje tabele (`drop_all()`), czyści menedżer połączeń WebSocket
-  i uruchamia aplikację przez `TestClient` (lifespan tworzy tabele i pokoje domyślne). Każdy test startuje od czystego stanu.
+- `conftest.py` ustawia też `ALLOWED_HOSTS=testserver,127.0.0.1,localhost` (`testserver` to domyślny `Host` w `TestClient`).
+- Fixture `client` przed każdym testem kasuje tabele (`drop_all()`), czyści menedżer połączeń WebSocket i liczniki limitów
+  zapytań (`reset_app_state()`) i uruchamia aplikację przez `TestClient` (lifespan tworzy tabele i pokoje domyślne).
+  Każdy test startuje od czystego stanu.
 - Testy przeglądarkowe używają tych samych tymczasowych baz.
+- `conftest.py` włącza SSO (`OIDC_ISSUER=http://localhost:<wolny port>`, client ID i sekret z `fake_idp.py`, `SECRET_KEY`),
+  a fixture `idp` uruchamia testowego dostawcę raz na cały przebieg i przed każdym testem przywraca jego stan.
+
+## Logowanie w testach
+
+Aplikacja ustala tożsamość wyłącznie z sesji (owasp.md A07-1), więc testy logują się naprawdę:
+
+- `as_user("ala")` – zakłada konto `ala` z hasłem `TEST_PASSWORD` (przy pierwszym użyciu), tworzy nową sesję
+  i zwraca nagłówek `Cookie: session=…`. Nick przechodzi tę samą walidację co przy rejestracji, więc `as_user("system")` się nie uda.
+  Hash hasła jest liczony raz na cały przebieg (Argon2 celowo jest wolny).
+- `forged_identity("prezes")` – stary sposób „logowania” (`X-Username: prezes`); używany w testach, które sprawdzają,
+  że podrobiona tożsamość jest odrzucana.
+- `session_cookie(token)` – ciasteczko z dowolnym tokenem, np. zmyślonym albo sesji utworzonej z pominięciem logowania.
 
 ## Testy funkcjonalne
 
-**`test_api.py`** – strona główna, pokoje domyślne, rejestracja użytkownika, niepoprawne i zastrzeżone nicki,
-tworzenie pokoju i jego walidacja, uprawnienia do usuwania pokoju, pisanie tylko przez członków,
-walidacja wiadomości, stronicowanie historii, uprawnienia do usuwania wiadomości.
+**`test_api.py`** – strona główna i pliki `static/`, pokoje domyślne, rejestracja (z zalogowaniem), logowanie i wylogowanie,
+niepoprawne i zastrzeżone nicki, zasady haseł, tworzenie pokoju i jego walidacja, uprawnienia do usuwania pokoju,
+pisanie tylko przez członków, walidacja wiadomości, wiadomości wielowierszowe i emoji złożone, stronicowanie historii,
+uprawnienia do usuwania wiadomości, pokój prywatny i zaproszenie.
 
-**`test_databases.py`** – tabele w odpowiednich bazach, zapis wiadomości z `user_id` i `room_id`,
-usunięcie pokoju usuwa jego wiadomości z drugiej bazy.
+**`test_databases.py`** – tabele w odpowiednich bazach, zapis wiadomości z `user_id` i `room_id`, usunięcie pokoju ukrywa
+jego wiadomości (zostają do audytu), a nowy pokój o tej samej nazwie ma pustą historię; hasło jako hash Argon2id,
+token sesji tylko jako skrót.
 
-**`test_websocket.py`** – historia po połączeniu i broadcast, zdarzenia z REST widoczne w WebSocket
-(nowa i usunięta wiadomość), powiadomienie o usunięciu pokoju, odrzucenie złego pokoju lub nicku
-(kody zamknięcia `4404`, `4422`).
+**`test_websocket.py`** – historia po połączeniu i broadcast, odrzucenie pustej i binarnej wiadomości, zdarzenia z REST
+widoczne w WebSocket (nowa i usunięta wiadomość), powiadomienie o usunięciu pokoju, zamknięcie połączenia po wylogowaniu
+(`4401`), odrzucenie nieistniejącego pokoju (`4404`) i braku lub nieważnej sesji (`4401`).
 
 ## Testy bezpieczeństwa – konwencja `xfail`
 
 Testy bezpieczeństwa opisują, **jak powinna zachowywać się bezpieczna aplikacja**. Jeśli luka z `owasp.md`
-nie jest jeszcze naprawiona, test ma znacznik:
+nie jest jeszcze naprawiona, test ma znacznik (przykład sprzed naprawy):
 
 ```python
 @known_vuln("A01-1", "_existing_user nie blokuje zastrzeżonego nicku 'system'")
@@ -84,44 +105,73 @@ def test_a01_1_system_nick_cannot_delete_default_room(client): ...
 
 Dzięki temu zestaw pozostaje zielony mimo znanych luk, a naprawa luki lub regresja są od razu widoczne.
 
-## `test_security_owasp.py` (45 testów)
+**Stan na 2026-11-28:** wszystkie 33 luki oznaczone wcześniej `known_vuln` zostały naprawione, a znaczniki usunięte.
+Każdy z tych testów zaczął przechodzić po naprawie; teraz pilnuje, żeby luka nie wróciła (regresja = `failed`).
+Helper `known_vuln` zostaje w pliku dla przyszłych znalezisk.
 
-Identyfikator znaleziska z `owasp.md` jest w nazwie testu. „Status” to wynik ostatniego uruchomienia.
+## `test_security_owasp.py` (74 testy)
+
+Identyfikator znaleziska z `owasp.md` jest w nazwie testu. „Status” to wynik ostatniego uruchomienia;
+„nowy” – test dodany przy naprawie, sprawdzający wprowadzony mechanizm.
 
 | Znalezisko | Test | Co sprawdza | Status |
 |---|---|---|---|
-| A07-1 | `test_a07_1_rest_identity_header_alone_is_not_accepted` | Sam nagłówek `X-Username` nie uwierzytelnia (`401`) | xfailed |
-| A07-1 | `test_a07_1_websocket_username_param_alone_is_not_accepted` | Sam `?username=` nie wpuszcza do WebSocketu | xfailed |
-| A01-1 | `test_a01_1_system_nick_cannot_delete_default_room` | Nick `system` nie usuwa pokoju `general` | xfailed |
-| A01-1 | `test_a01_1_system_nick_cannot_delete_messages_in_default_room` | Nick `system` nie usuwa wiadomości w pokojach domyślnych | xfailed |
-| A01-1 | `test_a01_1_system_nick_cannot_register` | Nicku `system` nie da się zarejestrować | passed |
-| A01-2 | `test_a01_2_room_data_requires_authorization` (×2) | Historia i członkowie wymagają autoryzacji | xfailed |
-| A01-2 | `test_a01_2_non_member_cannot_read_history` | Osoba spoza pokoju nie czyta historii | xfailed |
-| A01-3 | `test_a01_3_outsider_cannot_join_private_room` | Obcy nie dołącza do pokoju prywatnego | xfailed |
+| A07-1 | `test_a07_1_rest_identity_header_alone_is_not_accepted` | Sam nagłówek `X-Username` nie uwierzytelnia (`401`) | passed |
+| A07-1 | `test_a07_1_websocket_username_param_alone_is_not_accepted` | Sam `?username=` nie wpuszcza do WebSocketu | passed |
+| A07-1 | `test_a07_1_websocket_ignores_username_param` | `?username=` nie zmienia tożsamości zalogowanego | passed (nowy) |
+| A07-1 | `test_a07_1_wrong_password_and_unknown_user_get_same_answer` | Ta sama odpowiedź dla złego hasła i nieistniejącego konta | passed (nowy) |
+| A07-1 | `test_a07_1_session_cookie_is_protected` | Ciasteczko sesji `HttpOnly`, `SameSite=Strict` | passed (nowy) |
+| A07-1 | `test_a07_1_session_cookie_is_secure_over_https` | Przez HTTPS ciasteczko ma `Secure` | passed (nowy) |
+| A07-1 | `test_a07_1_expired_session_is_rejected` | Wygasła sesja → `401` | passed (nowy) |
+| A07-1 | `test_a07_1_logout_invalidates_session` | Po wylogowaniu token nie działa | passed (nowy) |
+| A07-1 | `test_a07_1_system_account_cannot_log_in` | Na konto `system` nie da się zalogować | passed (nowy) |
+| A01-1 | `test_a01_1_system_nick_cannot_delete_default_room` | Podrobiony nick `system` nie usuwa pokoju `general` | passed |
+| A01-1 | `test_a01_1_system_nick_cannot_delete_messages_in_default_room` | Podrobiony nick `system` nie usuwa wiadomości | passed |
+| A01-1 | `test_a01_1_default_room_is_protected_even_for_system_session` | Nawet z sesją konta `system` pokój domyślny jest chroniony | passed (nowy) |
+| A01-1 | `test_a01_1_system_nick_cannot_register` | `system`, `System`, `SYSTEM` – rejestracja odrzucona | passed |
+| A01-2 | `test_a01_2_room_data_requires_authorization` (×3) | Lista pokoi, historia i członkowie wymagają logowania | passed |
+| A01-2 | `test_a01_2_non_member_cannot_read_history` | Osoba spoza pokoju nie czyta historii | passed |
+| A01-2 | `test_a01_2_non_member_cannot_list_members` | Osoba spoza pokoju nie widzi członków | passed (nowy) |
+| A01-3 | `test_a01_3_outsider_cannot_join_private_room` | Obcy nie dołącza do pokoju prywatnego | passed |
+| A01-3 | `test_a01_3_private_room_is_hidden_and_closed_for_outsiders` | Pokój prywatny niewidoczny na liście, zamknięty dla REST i WebSocketu (`4403`) | passed (nowy) |
 | A01-4 | `test_a01_4_websocket_same_origin_is_accepted` | WebSocket z własnego originu działa | passed |
-| A01-4 | `test_a01_4_websocket_foreign_origin_is_rejected` | WebSocket z obcego originu odrzucony (CSWSH) | xfailed |
-| A01-5 | `test_a01_5_message_existence_is_not_revealed` | Ten sam kod dla nieistniejącej i cudzej wiadomości | xfailed |
-| A02-1 | `test_a02_1_unknown_host_header_is_rejected` | Obcy nagłówek `Host` odrzucony (DNS rebinding) | xfailed |
-| A02-2 | `test_a02_2_security_headers_are_set` (×4) | CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy` | xfailed |
-| A02-3 | `test_a02_3_api_docs_are_disabled` (×3) | `/docs`, `/redoc`, `/openapi.json` wyłączone | xfailed |
-| A03-1 | `test_a03_1_dependencies_are_pinned` (×2) | Wersje w `requirements*.txt` przypięte (`==`) | xfailed |
-| A03 | `test_a03_frontend_loads_no_third_party_code` | Frontend nie ładuje skryptów z zewnątrz | passed |
+| A01-4 | `test_a01_4_websocket_foreign_origin_is_rejected` (×3) | Obcy origin, podobna domena i `null` odrzucone (CSWSH) | passed |
+| A01-4 | `test_a01_4_cross_site_request_is_rejected` | `POST` z obcej strony odrzucony mimo ważnej sesji (CSRF) | passed (nowy) |
+| A01-5 | `test_a01_5_message_existence_is_not_revealed` | Ten sam kod dla nieistniejącej i cudzej wiadomości | passed |
+| A02-1 | `test_a02_1_unknown_host_header_is_rejected` | Obcy nagłówek `Host` odrzucony (DNS rebinding) | passed |
+| A02-2 | `test_a02_2_security_headers_are_set` (×4) | CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy` | passed |
+| A02-2 | `test_a02_2_csp_blocks_inline_scripts_and_framing` | CSP bez `unsafe-inline`/`unsafe-eval`, brak skryptów i stylów inline w HTML | passed (nowy) |
+| A02-2 | `test_a02_2_api_responses_are_not_cached` | `Cache-Control: no-store` dla API | passed (nowy) |
+| A02-2 | `test_a02_2_hsts_over_https` | Przez HTTPS nagłówek HSTS | passed (nowy) |
+| A02-3 | `test_a02_3_api_docs_are_disabled` (×3) | `/docs`, `/redoc`, `/openapi.json` wyłączone | passed |
+| A03-1 | `test_a03_1_dependencies_are_pinned` (×2) | Wersje w `requirements*.txt` przypięte (`==`) | passed |
+| A03 | `test_a03_frontend_loads_no_third_party_code` | Frontend (HTML i `app.js`) nie ładuje kodu z zewnątrz | passed |
 | A04-1 | `test_a04_1_frontend_uses_wss_over_https` | Pod HTTPS frontend używa `wss://` | passed |
 | A04-1 | `test_a04_1_server_binds_to_localhost_by_default` | Domyślnie serwer słucha tylko na `127.0.0.1` | passed |
-| A05 | `test_a05_sql_injection_payloads_are_harmless` (×5) | SQL Injection w ścieżce, parametrach, nicku, nazwie pokoju, treści | passed |
-| A05 | `test_a05_no_raw_sql_in_code` | Brak surowego SQL sklejanego z napisów | passed |
-| A05-1 | `test_a05_1_bidi_and_invisible_chars_are_rejected` (×3) | Znaki RLO, LRI, ZWSP odrzucane lub usuwane | xfailed |
-| A06-1 | `test_a06_1_message_flood_is_throttled` | Zalew wiadomościami kończy się `429` | xfailed |
-| A06-1 | `test_a06_1_mass_account_creation_is_throttled` | Masowe zakładanie kont kończy się `429` | xfailed |
+| A05 | `test_a05_sql_injection_payloads_are_harmless` (×5) | SQL Injection w ścieżce, parametrach, nicku, logowaniu, nazwie pokoju, treści | passed |
+| A05 | `test_a05_no_raw_sql_in_code` | Brak surowego SQL sklejanego z napisów (też w `security.py`) | passed |
+| A05-1 | `test_a05_1_bidi_and_invisible_chars_are_rejected` (×5) | Znaki RLO, LRI, ZWSP, NUL, BOM usuwane z wiadomości | passed |
+| A05-1 | `test_a05_1_invisible_chars_removed_from_room_description` | To samo dla opisu pokoju | passed (nowy) |
+| A06-1 | `test_a06_1_message_flood_is_throttled` | Zalew wiadomościami przez REST kończy się `429` | passed |
+| A06-1 | `test_a06_1_websocket_flood_is_throttled` | Zalew przez WebSocket – zdarzenie `error` | passed (nowy) |
+| A06-1 | `test_a06_1_mass_account_creation_is_throttled` | Masowe zakładanie kont kończy się `429` | passed |
+| A06-1 | `test_a06_1_password_guessing_is_throttled` | Zgadywanie hasła kończy się `429` | passed (nowy) |
+| A06-1 | `test_a06_1_oversized_request_body_is_rejected` | Ciało ponad 64 KiB → `413` | passed (nowy) |
+| A06-1 | `test_a06_1_oversized_chunked_body_is_rejected` | To samo bez `Content-Length` (chunked) | passed (nowy) |
 | A06-1 | `test_a06_1_oversized_input_is_rejected` | Za długa wiadomość i opis odrzucone (`422`) | passed |
-| A06-2 | `test_a06_2_async_handlers_do_not_block_event_loop` | Analiza kodu: brak blokujących zapytań w `async def` | xfailed |
-| A06-3 | `test_a06_3_usernames_differing_only_in_case_conflict` | `Prezes` obok `prezes` daje `409` | xfailed |
-| A06-4 | `test_a06_4_orphaned_message_does_not_crash_server` | Wiadomość bez pokoju nie powoduje `500` | xfailed |
-| A08-1 | `test_a08_1_deleted_message_is_kept_for_audit` | Usunięta wiadomość zostaje w bazie do audytu | xfailed |
-| A09-1 | `test_a09_1_security_events_are_logged` | Odmowa dostępu i usunięcie pokoju są logowane | xfailed |
-| A10-1 | `test_a10_1_concurrent_registration_does_not_crash` | Wyścig przy rejestracji nie daje `500` | xfailed |
-| A10-2 | `test_a10_2_unexpected_ws_error_leaves_no_ghost_connection` | Awaria w WebSocket nie zostawia „ducha” online | xfailed |
-| A10-3 | `test_a10_3_broad_exceptions_are_logged` | Analiza kodu: `except Exception` loguje błąd | xfailed |
+| A06-2 | `test_a06_2_async_handlers_do_not_block_event_loop` | Analiza kodu: brak blokujących zapytań w `async def` | passed |
+| A06-3 | `test_a06_3_usernames_differing_only_in_case_conflict` | `Prezes` obok `prezes` daje `409` | passed |
+| A06-4 | `test_a06_4_orphaned_message_does_not_crash_server` | Wiadomość bez pokoju nie powoduje `500` | passed |
+| A06-4 | `test_a06_4_orphaned_messages_are_hidden_at_startup` | Sprzątanie osieroconych wiadomości przy starcie | passed (nowy) |
+| A08-1 | `test_a08_1_deleted_message_is_kept_for_audit` | Usunięta wiadomość zostaje w bazie z datą i autorem usunięcia | passed |
+| A08-1 | `test_a08_1_author_comes_from_session_not_from_client` | Autora nie da się podać w żądaniu | passed (nowy) |
+| A09-1 | `test_a09_1_security_events_are_logged` | Odmowa dostępu i usunięcie pokoju są logowane | passed |
+| A09-1 | `test_a09_1_failed_login_and_rejected_websocket_are_logged` | Nieudane logowanie i odrzucony WebSocket na poziomie `WARNING` | passed (nowy) |
+| A09-1 | `test_a09_1_anonymous_visit_is_not_logged_but_bad_session_is` | Wizyta bez sesji nie zaśmieca dziennika, zmyślony token – tak | passed (nowy) |
+| A09-1 | `test_a09_1_message_text_is_not_logged` | Treść wiadomości nie trafia do logów | passed (nowy) |
+| A10-1 | `test_a10_1_concurrent_registration_does_not_crash` | Wyścig przy rejestracji daje `409`, nie `500` | passed |
+| A10-2 | `test_a10_2_unexpected_ws_error_leaves_no_ghost_connection` | Awaria w WebSocket nie zostawia „ducha” online | passed |
+| A10-3 | `test_a10_3_broad_exceptions_are_logged` | Analiza kodu: `except Exception` loguje błąd | passed |
 
 Bez testów automatycznych: A04-2 (szyfrowanie baz) i sam TLS z A04-1 – zależą od konfiguracji wdrożenia
 (dysk, reverse proxy), a nie od kodu aplikacji.
@@ -129,7 +179,10 @@ Bez testów automatycznych: A04-2 (szyfrowanie baz) i sam TLS z A04-1 – zależ
 Techniki użyte do testów trudnych do wywołania:
 
 - **A10-1 (wyścig):** `monkeypatch` podmienia `services._find_user`, żeby pierwszy `SELECT` „nie widział”
-  istniejącego rekordu – deterministyczna symulacja równoległego żądania.
+  istniejącego rekordu – deterministyczna symulacja równoległego żądania. Test sprawdza też, że podmiana była użyta,
+  czyli żądanie naprawdę dotarło do `INSERT`.
+- **A01-1 (obrona w głąb):** `system_session()` tworzy sesję konta `system` z pominięciem logowania – symulacja przejętej sesji.
+- **A07-1, A02-2 (HTTPS):** `TestClient(base_url="https://testserver")`.
 - **A10-2 (awaria w WebSocket):** `monkeypatch` podmienia `services.post_message` na funkcję rzucającą `ValueError`.
 - **A06-4 (osierocona wiadomość):** wiadomość wstawiana bezpośrednio do `messages.db` z nieistniejącym `room_id`.
 - **A06-2, A10-3:** analiza drzewa składni (`ast`) pliku `main.py`.
@@ -151,14 +204,18 @@ Udany payload ustawia `top.__xss`, zamiast wywoływać `alert()`.
 |---|---|
 | `test_xss_message_is_stored_verbatim_and_served_as_json` (×11) | Treść zapisana dosłownie, zwracana tylko jako `application/json` |
 | `test_xss_message_over_websocket_is_delivered_as_data` (×11) | Przez WebSocket payload dociera jako dane JSON |
-| `test_xss_in_username_is_rejected` (×11) | Payload w nicku odrzucony (`422`) |
-| `test_xss_in_websocket_username_is_rejected` (×11) | Payload w `?username=` – zamknięcie kodem `4422` |
+| `test_xss_in_username_is_rejected` (×11) | Payload w nicku: rejestracja odrzucona (`422`), logowanie nieudane (`401`) |
+| `test_xss_in_websocket_username_is_ignored` (×11) | Payload w `?username=` nie trafia do żadnego zdarzenia – nick pochodzi z sesji |
 | `test_xss_in_room_name_is_rejected` (×11) | Payload w nazwie pokoju odrzucony (`422`) |
 | `test_xss_in_room_description_is_served_as_json` | Opis pokoju zwracany jako JSON |
-| `test_xss_reflected_in_errors_only_as_json` (×5) | Payload odbity w błędach (ścieżka, `limit`, `before_id`) tylko w JSON |
+| `test_xss_reflected_in_errors_only_as_json` (×5) | Payload odbity w błędach (ścieżka, `limit`, `before_id`) tylko w JSON; żądania jako zalogowany, żeby dotrzeć do walidacji |
 | `test_xss_index_does_not_reflect_query_string` | Strona główna nie odbija parametrów URL |
 
-### Warstwa 2 – statyczna analiza frontendu (`static/index.html`)
+### Warstwa 2 – statyczna analiza frontendu (`static/app.js`, `static/admin.js` i pliki HTML)
+
+Kod JavaScript jest w `static/app.js` (czat) i `static/admin.js` (panel administratora) – bez skryptów inline, żeby CSP
+mogło je zakazać. Analizowane są oba pliki razem z ewentualnymi skryptami inline z `index.html` i `admin.html`;
+sprawdzane pola obejmują też dane wyświetlane w panelu (`u.username`, `a.username`, `config.*`).
 
 | Test | Co sprawdza |
 |---|---|
@@ -186,51 +243,114 @@ a payloady są widoczne dosłownie jako tekst.
 2. Fixture `browser` uruchamia przeglądarkę bez okna, próbując kolejno: Chromium z Playwrighta, Edge, Chrome.
    Bez żadnej przeglądarki testy są pomijane (`skipped`, widać je z `-rs`).
 3. Fixture `open_page` otwiera osobny kontekst przeglądarki dla każdej osoby (ofiara, atakujący) i zbiera okna dialogowe.
+4. `enter_room` loguje się przez formularz (`#username`, `#password`, „Zaloguj”) na konto z hasłem `TEST_PASSWORD`
+   i wchodzi do pokoju. Testy działają więc pod pełnym CSP i z prawdziwą sesją w ciasteczku.
+5. Test „Załaduj starsze” zapisuje 61 wiadomości przez `services.post_message` (ta sama walidacja co API), z pominięciem
+   limitu 20 wiadomości na 10 s, który zatrzymałby wysyłanie przez HTTP.
 
 **Wymagania i podgląd:**
 
-- Na macOS, gdzie zwykle nie ma Edge ani Chrome: `python -m playwright install chromium`.
+- Na macOS, gdzie zwykle nie ma Edge ani Chrome: `python -m playwright install chromium` (pobiera ok. 100 MiB do `~/Library/Caches/ms-playwright`).
 - Podgląd w oknie z krokowaniem (Playwright Inspector, przycisk „Resume”):
   - Windows (PowerShell): `$env:PWDEBUG=1; python -m pytest -m browser -k description -v`, wyłączenie: `Remove-Item Env:PWDEBUG`
   - macOS / Linux: `PWDEBUG=1 python -m pytest -m browser -k description -v`
+
+## `test_sso.py` (26 testów) – logowanie przez Keycloak / Authentik
+
+Zamiast prawdziwego dostawcy działa `tests/fake_idp.py`: serwer HTTP z discovery, endpointem autoryzacji (od razu „loguje”
+użytkownika `jan.kowalski`), endpointem tokenów (uwierzytelnienie klienta, PKCE S256, zgodność `redirect_uri`, kod jednorazowy)
+i JWKS. `id_token` jest naprawdę podpisany RS256, więc aplikacja (Authlib) przechodzi pełną weryfikację.
+Dostawca działa pod `localhost`, a aplikacja pod `127.0.0.1` – dla przeglądarki to dwie różne witryny, jak firmowy Keycloak i czat,
+więc testy przeglądarkowe sprawdzają też zachowanie ciasteczek `SameSite` przy przekierowaniach.
+
+| Test | Co sprawdza |
+|---|---|
+| `test_login_options_are_published` | `/auth/config` podaje logowanie hasłem i przycisk „Keycloak” |
+| `test_oidc_settings_are_validated` | Adres konfiguracji dla Keycloaka i Authentika; odrzucenie `http://` (poza localhost), braku client ID, zakresu bez `openid`, za krótkiego `SECRET_KEY` |
+| `test_sso_login_creates_account_and_session` | Pierwsze logowanie zakłada konto bez hasła z tożsamością (`iss`, `sub`) |
+| `test_sso_session_cookie_is_protected` | Ciasteczko sesji po SSO: `HttpOnly`, `SameSite=Strict` |
+| `test_sso_flow_cookie_is_signed_short_lived_and_lax` | Ciasteczko logowania: `HttpOnly`, 10 minut, `SameSite=Lax` |
+| `test_sso_login_again_uses_same_account` | Kolejne logowanie (także po zmianie nazwy u dostawcy) – to samo konto |
+| `test_sso_user_can_chat` | Użytkownik SSO pisze w pokoju |
+| `test_sso_username_is_derived_safely` (×4) | Nick z e-maila, ze spacją, zastrzeżony `system`, pusty |
+| `test_sso_does_not_take_over_local_account` | Zbieżny nick u dostawcy nie przejmuje konta lokalnego (`jan.kowalski-2`) |
+| `test_sso_account_cannot_log_in_with_password` | Na konto SSO nie da się zalogować hasłem |
+| `test_sso_invalid_token_is_rejected` (×7) | Podrobiony podpis, obcy `aud` (z `azp` i bez), obcy `iss`, zły `nonce`, wygasły token, odmowa u dostawcy – za każdym razem sprawdzany jest **powód** odrzucenia w dzienniku audytu |
+| `test_sso_callback_from_another_browser_is_rejected` | Login CSRF: dokończenie cudzego logowania w innej przeglądarce |
+| `test_sso_callback_cannot_be_replayed` | Ponowne użycie adresu powrotu (kodu) |
+| `test_sso_provider_unreachable` | Niedostępny dostawca – powrót na ekran logowania, nie błąd 500 |
+| `test_local_login_can_be_disabled` | `LOCAL_LOGIN=0`: rejestracja i logowanie hasłem → `403` |
+| `test_sso_login_in_browser` (`browser`) | Pełny przepływ w Chromium: przycisk, dostawca, powrót, czat przez WebSocket |
+| `test_sso_error_is_shown_in_browser` (`browser`) | Nieudane SSO – komunikat na ekranie logowania, kod błędu usunięty z adresu |
+
+Test `wrong-audience` wykrył, że Authlib domyślnie nie sprawdza `aud` (opis w `owasp.md`, „Status naprawy”).
+
+## `test_admin.py` (42 testy) – panel administratora
+
+| Grupa | Testy | Co sprawdzają |
+|---|---|---|
+| Klucz instalacyjny | `test_setup_key_is_shown_at_first_start`, `test_restart_replaces_unused_startup_key`, `test_no_setup_key_once_admin_exists`, `test_admin_key_command_prints_working_key` | Klucz na konsoli przy pierwszym starcie (a nie w logach i nie jawnie w bazie), nowy klucz po restarcie unieważnia stary, brak klucza, gdy administrator istnieje, polecenie `python main.py admin-key` (uruchamiane jako osobny proces) |
+| Zakładanie konta | `test_setup_requires_valid_key` (×3), `test_setup_key_is_single_use`, `test_setup_key_expires`, `test_invalid_account_data_does_not_burn_key`, `test_setup_attempts_are_throttled`, `test_admin_session_cookie_is_protected` | Zły / pusty / zgadywany klucz, jednorazowość, wygaśnięcie, błędne dane nie zużywają klucza, limit prób, ciasteczko `Path=/admin; HttpOnly; SameSite=Strict` bez daty ważności |
+| Dostęp do panelu | `test_admin_api_requires_admin_session` (×7 endpointów × 5 prób), `test_admin_login_requires_admin_role`, `test_admin_login_is_throttled`, `test_admin_session_expires_after_inactivity`, `test_admin_session_has_absolute_limit`, `test_admin_logout_and_lost_role_end_access`, `test_admin_changes_require_same_origin`, `test_admin_panel_can_be_limited_to_networks`, `test_admin_page_is_served_with_security_headers` | Bez sesji, z sesją czatu (także samego administratora), z podrobionym nickiem i zmyślonym tokenem – zawsze `401`; ten sam komunikat dla złego hasła i braku roli; limit prób; wygaśnięcie po bezczynności i po 4 h; wylogowanie i odebranie roli; CSRF; `ADMIN_ALLOWED_NETWORKS` (`TestClient(client=("10.1.2.3", …))`); nagłówki strony |
+| Zalogowani użytkownicy | `test_logged_in_users_are_listed`, `test_sso_users_are_marked`, `test_admin_can_log_user_out_everywhere`, `test_new_admin_with_key_generated_in_panel` | Lista bez wygasłych sesji, liczba sesji, pokoje online, oznaczenie SSO; wylogowanie zamyka WebSocket (`4401`) i unieważnia sesję; klucz dla nowego administratora |
+| Spięcie z dostawcą | `test_env_sso_is_read_only_in_panel`, `test_panel_connects_identity_provider`, `test_panel_sso_secret_is_encrypted_and_kept`, `test_panel_sso_survives_restart_and_detects_changed_key`, `test_panel_rejects_invalid_sso_config` (×4), `test_panel_connection_test_reports_problems`, `test_password_login_can_be_switched_off_in_panel` | Zmienne `OIDC_*` mają pierwszeństwo; konfiguracja z panelu działa od razu (pełne logowanie przez testowego dostawcę); sekret w bazie zaszyfrowany, nie wraca do przeglądarki ani do logów; puste pole zostawia sekret; konfiguracja przetrwa restart, zmiana klucza aplikacji jest wykrywana; walidacja; test połączenia wykrywa niedostępnego dostawcę i niezgodny issuer; wyłączenie logowania hasłem (z blokadą odcięcia wszystkich) i awaryjne logowanie administratora |
+| Przeglądarka | `test_admin_panel_in_browser` | Założenie konta kluczem, lista zalogowanych, konfiguracja dostawcy formularzem z testem połączenia; payload XSS w nazwie dostawcy nie wykonuje się ani w panelu, ani na ekranie logowania czatu |
+
+Fixture `panel_sso` wyłącza na czas testu dostawcę ze zmiennych środowiskowych (ustawianego przez `conftest.py`),
+żeby sprawdzić konfigurację z panelu, i przywraca go po teście.
 
 ## Weryfikacja samych testów
 
 Żeby mieć pewność, że testy wykrywają luki, a nie tylko „przechodzą”:
 
-1. **Przyczyny `xfail`:** `python -m pytest tests/test_security_owasp.py --runxfail` – wszystkie 33 testy zawodzą
-   na asercji wykrywającej lukę (np. `assert 204 in (403, 422)` dla A01-1, `assert 'ola' not in {'ola'}` dla A10-2),
-   a nie na błędzie w samym teście.
+1. **Przyczyny `xfail`** (przed naprawą, 2026-11-27): `python -m pytest tests/test_security_owasp.py --runxfail` – wszystkie
+   33 testy zawodziły na asercji wykrywającej lukę (np. `assert 204 in (403, 422)` dla A01-1, `assert 'ola' not in {'ola'}`
+   dla A10-2), a nie na błędzie w samym teście. Po naprawie (2026-11-28) te same testy przechodzą bez znacznika.
 2. **Testy mutacyjne XSS** (w kopii projektu w katalogu tymczasowym, bez zmian w repozytorium):
 
    | Celowo wprowadzona podatność | Wynik testów XSS |
    |---|---|
    | Treść wiadomości wstawiana przez `insertAdjacentHTML` zamiast `createTextNode` | 5 failed: analiza statyczna (2) + przeglądarka (historia, WebSocket, „Załaduj starsze”); w przeglądarce wykonało się 5 payloadów (`window.__xss == 5`) |
    | Opis pokoju wstawiany przez `innerHTML` zamiast `textContent` | 3 failed: analiza statyczna (2) + przeglądarka (opis pokoju); wykonały się 3 payloady |
+   | Powtórzenie pierwszej mutacji po przeniesieniu JS do `app.js` (2026-11-28, macOS) | 5 failed – te same testy co wyżej, więc analiza statyczna czyta nowy plik |
+3. **Testy mutacyjne panelu administratora** (2026-11-28, macOS, w kopii projektu):
+
+   | Celowo wprowadzona luka | Wynik `test_admin.py` + `test_security_xss.py` |
+   |---|---|
+   | Konto administratora bez sprawdzania klucza instalacyjnego | 7 failed |
+   | Sesja czatu otwiera panel (bez ponownego hasła) | 7 failed |
+   | Logowanie do panelu bez sprawdzania roli administratora | 1 failed |
+   | Nick w tabeli zalogowanych wstawiany przez `insertAdjacentHTML` | 2 failed (analiza statyczna) |
+4. **Scenariusz end-to-end w przeglądarce** (2026-11-28, poza zestawem testów): rejestracja dwóch osób, pokój prywatny,
+   zaproszenie przez panel członków, wiadomość na żywo, wylogowanie. Brak naruszeń CSP i błędów JavaScriptu w konsoli.
 
 ## Wyniki
 
-**Ostatnie uruchomienie: 2026-11-27, Windows 11.**
-Środowisko: Python 3.12.4, pytest 9.1.1, httpx 0.28.1, Playwright 1.65.2, Microsoft Edge 158.0.4370.45
-(Chromium z Playwrighta niezainstalowany), FastAPI 0.162.0, Starlette 1.9.0, SQLAlchemy 2.1.6.
-Kod aplikacji z commitu `bd015c9` (bez zmian od raportu `owasp.md`).
+**Ostatnie uruchomienie: 2026-11-28, macOS 27.2.1** – po naprawie luk z `owasp.md` i dodaniu logowania SSO.
+Środowisko: Python 3.15.2, pytest 9.2.0, httpx 0.28.1, httpx2 2.16.2, Playwright 1.65.2 z Chromium (Chrome Headless Shell 159),
+FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi 25.1.0, Authlib 1.9.10.
 
 | Grupa | Polecenie | Wynik | Czas |
 |---|---|---|---|
-| Przeglądarkowe | `python -m pytest -m browser` | 4 passed | 7,8 s |
-| Bezpieczeństwa bez przeglądarki | `python -m pytest -m "security and not browser"` | 89 passed, 33 xfailed | 11,0 s |
-| Funkcjonalne | `python -m pytest -m "not security"` | 20 passed | 2,1 s |
-| **Całość** | `python -m pytest` | **113 passed, 33 xfailed, 0 failed** | 20,3 s |
+| Przeglądarkowe | `python -m pytest -m browser` | 7 passed | 8,3 s |
+| Bezpieczeństwa bez przeglądarki | `python -m pytest -m "security and not browser"` | 218 passed | 8,9 s |
+| Funkcjonalne | `python -m pytest -m "not security"` | 26 passed | 0,9 s |
+| **Całość** | `python -m pytest` | **251 passed, 0 xfailed, 0 failed** | 17,2 s |
+| Skan zależności | `pip-audit -r requirements.txt -r requirements-dev.txt` | No known vulnerabilities found | – |
 
 **Wnioski:**
 
-- Funkcje aplikacji (REST, WebSocket, dwie bazy) działają poprawnie – 20/20.
-- **XSS: brak podatności.** Wszystkie 81 testów XSS przechodzą, w tym 4 w prawdziwej przeglądarce:
-  frontend wstawia dane wyłącznie przez `textContent` / `createTextNode`, a API zwraca tylko JSON.
+- **Wszystkie 33 luki z `owasp.md` naprawione** – testy, które je wykrywały (`xfailed`), przechodzą bez znacznika.
+  Dodatkowe 29 testów w `test_security_owasp.py` (45 → 74) sprawdza wprowadzone mechanizmy (sesje, CSRF, CSP, limity, dziennik audytu).
+- Funkcje aplikacji (REST, WebSocket, dwie bazy, logowanie, pokoje prywatne) działają poprawnie – 26/26.
+- **XSS: brak podatności** – 81/81 testów, w tym 4 w przeglądarce pod ścisłym CSP; analiza statyczna obejmuje `app.js`.
+- **SSO (OIDC): 26/26** – pełny przepływ z podpisanym `id_token`, odrzucanie zmanipulowanych tokenów, ochrona przed
+  login CSRF i przejęciem kont lokalnych; w przeglądarce działa przy różnych witrynach aplikacji i dostawcy.
+- **Panel administratora: 42/42** – klucz instalacyjny, osobna sesja z ponownym hasłem, kontrola dostępu do każdego
+  endpointu, spięcie z dostawcą z panelu; testy mutacyjne potwierdzają, że testy wykrywają usunięcie zabezpieczeń.
 - **SQL Injection: brak podatności** (zapytania parametryzowane przez SQLAlchemy).
-- **33 luki z `owasp.md` nadal otwarte** (xfailed), m.in.: brak uwierzytelniania (A07-1), usunięcie pokoju
-  domyślnego nickiem `system` (A01-1), odczyt pokoi bez autoryzacji (A01-2), Cross-Site WebSocket Hijacking (A01-4),
-  DNS rebinding (A02-1), brak nagłówków bezpieczeństwa (A02-2), brak rate limitingu (A06-1), wyścig zwracający `500` (A10-1).
+- Poza testami automatycznymi zostają: TLS na serwerze (A04-1) i szyfrowanie dysku (A04-2) – zależą od wdrożenia;
+  plik blokady zależności ze skrótami (A03-1) – do dodania w CI.
 - Ostrzeżenie `StarletteDeprecationWarning` (httpx w `TestClient`) pochodzi z biblioteki, nie z testów, i nie wpływa na wyniki.
 
 ## Historia uruchomień
@@ -238,3 +358,6 @@ Kod aplikacji z commitu `bd015c9` (bez zmian od raportu `owasp.md`).
 | Data | System | Wynik | Uwagi |
 |---|---|---|---|
 | 2026-11-27 | Windows 11 | 113 passed, 33 xfailed | Pierwsze uruchomienie z testami bezpieczeństwa (146 testów) |
+| 2026-11-28 | macOS 27.2.1 | 181 passed | Po naprawie luk z `owasp.md`: znaczniki `known_vuln` usunięte, 35 nowych testów (29 bezpieczeństwa, 6 funkcjonalnych) |
+| 2026-11-28 | macOS 27.2.1 | 208 passed | Logowanie SSO (OIDC): 26 testów w `test_sso.py`, test pamięci podręcznej plików statycznych |
+| 2026-11-28 | macOS 27.2.1 | 251 passed | Panel administratora: 42 testy w `test_admin.py`, analiza XSS obejmuje `admin.js` |
