@@ -30,6 +30,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 23 | 2026-11-28, 18:20 | „Przy odpaleniu aplikacji od razu dostaje komunikat: […] GET /rooms HTTP/1.1 401 Unauthorized […] Nie ma równiez zadnego logowania. Czy mozesz stworzyc formularz logowania i jednoczesnie dodac mozliwosc integracji np. z Keycloak'iem czy Authentikiem?” | Diagnoza: stara strona z pamięci podręcznej przeglądarki; logowanie SSO (OpenID Connect) dla Keycloaka i Authentika; 208 testów |
 | 24 | 2026-11-28, 18:42 | „Chciałbym, zebys dodal cos w stylu panelu admina, w ktorym mozliwe byloby sprawdzenie aktualnie zalogowanych uzytkownikow oraz mozliwosc spiecia aplikacji z zewnetrznym dostawca tozsamosci…” | Panel `/admin`: klucz instalacyjny przy pierwszym starcie, osobna sesja administratora, zalogowani użytkownicy, konfiguracja SSO; 251 testów |
 | 25 | 2026-11-28, 18:59 | „zrób commit i push” | Commit z naprawą luk, SSO i panelem administratora na `main`, push |
+| 26 | 2026-11-28, 22:50 | „Chciałbym, żebys sprawdził obecny kod. Dodaj funckję hashowania haseł użytkowników w bazie danych jeżeli tego brakuje” | Hashowanie Argon2id już było; dodane przeliczanie słabych hashy przy logowaniu i jawne parametry; 253 testy |
+| 27 | 2026-11-28, 23:14 | „zrób commit i push” | Commit z przeliczaniem hashy haseł na `main` i push |
 
 ## Szczegóły
 
@@ -305,7 +307,33 @@ System: macOS.
 - Jeden commit na `main` ze zmianami z promptów 22–24 (naprawa luk z `owasp.md`, logowanie SSO, panel administratora)
   i tym wpisem; push na GitHub. Przed commitem: 251 testów przechodzi, brak plików baz i `.secret_key` w repozytorium.
 
+### 26. Przegląd hashowania haseł (2026-11-28, 22:50)
+
+System: Windows.
+
+- Przegląd: hashowanie już było – Argon2id (`argon2-cffi`) z losową solą w `security.py`, używane przy rejestracji
+  i zakładaniu konta administratora; weryfikacja ze stałym czasem dla nieistniejących kont (bez enumeracji);
+  konta `system` i SSO bez hasła (`password_hash = NULL`); hasła nie trafiają do logów ani do odpowiedzi z błędami.
+- Brakowało: przeliczania hashy ze starszymi lub słabszymi parametrami. Dodane `password_needs_rehash()` w `security.py`
+  i przeliczenie w `services.authenticate` po udanym logowaniu (czat i panel administratora); parametry Argon2
+  ustawione jawnie (`profiles.RFC_9106_LOW_MEMORY`: 64 MiB, t=3, p=4) zamiast domyślnych wartości biblioteki.
+- Testy w `test_databases.py`: unikalna sól i parametry hasha po rejestracji; słaby hash przeliczany przy logowaniu,
+  a nie przy nieudanej próbie.
+- Poprawka testu `test_admin_key_command_prints_working_key` na Windows (kodowanie UTF-8 procesu potomnego zamiast cp1250).
+- Plik `users.db` na tym komputerze ma stary schemat (bez kolumny `password_hash`); aplikacja przy starcie zgłasza to
+  czytelnym komunikatem (`database.py`), dane wymagają usunięcia baz – nie zmieniono.
+- Doinstalowane zależności z `requirements-dev.txt` (m.in. `argon2-cffi`, `authlib`).
+- Wynik: 253 passed; niestabilny `test_admin_panel_in_browser` (zależny od kolejności testów, występuje też bez zmian).
+- Aktualizacja README i `testing.md`.
+
+### 27. Commit i push (2026-11-28, 23:14)
+
+System: Windows.
+
+- Commit „Przeliczanie hashy haseł przy logowaniu i jawne parametry Argon2id” bezpośrednio na `main`
+  (zmiany z promptu 26 i ten wpis), push na GitHub. Bez plików baz i `.secret_key` w commicie.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20 wykonano na Windows, a prompty 4–12, 14, 21–25 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–27 wykonano na Windows, a prompty 4–12, 14, 21–25 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

@@ -1,7 +1,9 @@
+from argon2 import PasswordHasher, extract_parameters
 from sqlalchemy import inspect, text
 
-from conftest import as_user
+from conftest import TEST_PASSWORD, as_user
 from database import messages_engine, users_engine
+from security import PASSWORD_HASH_PARAMETERS
 
 
 def test_tables_are_split_between_databases(client):
@@ -56,3 +58,38 @@ def test_session_token_is_stored_only_as_hash(client):
         password_hash = conn.execute(text("SELECT password_hash FROM users WHERE username = 'ala'")).scalar_one()
     assert token not in stored and len(stored) == 1 and len(stored[0]) == 64
     assert password_hash.startswith("$argon2id$")
+
+
+def stored_password_hash(username: str) -> str:
+    with users_engine.connect() as conn:
+        return conn.execute(text("SELECT password_hash FROM users WHERE username = :u"), {"u": username}).scalar_one()
+
+
+def test_registration_stores_salted_argon2id_hash(client):
+    for username in ("ala", "ola"):  # to samo hasło u dwóch osób
+        assert client.post("/users", json={"username": username, "password": TEST_PASSWORD}).status_code == 201
+    ala, ola = stored_password_hash("ala"), stored_password_hash("ola")
+
+    assert ala != ola  # każdy hash ma własną losową sól
+    assert TEST_PASSWORD not in ala
+    assert extract_parameters(ala) == PASSWORD_HASH_PARAMETERS  # Argon2id, 64 MiB, t=3, p=4
+    assert PasswordHasher().verify(ala, TEST_PASSWORD)
+
+
+def test_weak_password_hash_is_upgraded_on_login(client):
+    weak_hash = PasswordHasher(time_cost=1, memory_cost=8192, parallelism=1).hash(TEST_PASSWORD)
+    client.post("/users", json={"username": "ala", "password": TEST_PASSWORD})
+    with users_engine.begin() as conn:
+        conn.execute(text("UPDATE users SET password_hash = :h WHERE username = 'ala'"), {"h": weak_hash})
+
+    # Nieudane logowanie niczego nie zmienia.
+    assert client.post("/auth/login", json={"username": "ala", "password": "Zle-Haslo-2026"}).status_code == 401
+    assert stored_password_hash("ala") == weak_hash
+
+    assert client.post("/auth/login", json={"username": "ala", "password": TEST_PASSWORD}).status_code == 200
+    upgraded = stored_password_hash("ala")
+    assert upgraded != weak_hash
+    assert extract_parameters(upgraded) == PASSWORD_HASH_PARAMETERS
+    # Po przeliczeniu hasło nadal działa, a kolejne logowanie nie zmienia już hasha.
+    assert client.post("/auth/login", json={"username": "ala", "password": TEST_PASSWORD}).status_code == 200
+    assert stored_password_hash("ala") == upgraded

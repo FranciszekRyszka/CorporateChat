@@ -361,3 +361,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-11-28 | macOS 27.2.1 | 181 passed | Po naprawie luk z `owasp.md`: znaczniki `known_vuln` usunięte, 35 nowych testów (29 bezpieczeństwa, 6 funkcjonalnych) |
 | 2026-11-28 | macOS 27.2.1 | 208 passed | Logowanie SSO (OIDC): 26 testów w `test_sso.py`, test pamięci podręcznej plików statycznych |
 | 2026-11-28 | macOS 27.2.1 | 251 passed | Panel administratora: 42 testy w `test_admin.py`, analiza XSS obejmuje `admin.js` |
+| 2026-11-28 | Windows 11 | 253 passed (1 z 3 uruchomień: 252 passed, 1 failed) | Hashowanie haseł: 2 nowe testy w `test_databases.py` (sól i parametry Argon2id, przeliczanie słabego hasha przy logowaniu); poprawione kodowanie w `test_admin_key_command_prints_working_key` na Windows. Niestabilny `test_admin_panel_in_browser` – zależy od kolejności testów, występuje też bez zmian |

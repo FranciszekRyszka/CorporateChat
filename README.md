@@ -5,7 +5,8 @@ Wersja po audycie bezpieczeństwa: luki z raportu `dokumentacja/owasp.md` są na
 
 ## Funkcje
 
-- Konta z hasłem (Argon2id) i sesja w ciasteczku `HttpOnly`.
+- Konta z hasłem i sesja w ciasteczku `HttpOnly`. W bazie jest tylko hash hasła: Argon2id (profil RFC 9106
+  „low memory”: 64 MiB, t=3, p=4) z losową solą. Hash ze starszymi parametrami jest przeliczany przy najbliższym logowaniu.
 - Logowanie przez firmowe SSO (OpenID Connect): Keycloak, Authentik i inni dostawcy OIDC.
 - Panel administratora (`/admin`): zalogowani użytkownicy, wylogowywanie, spięcie z dostawcą tożsamości.
 - Pokoje projektowe: domyślnie `general`, `projekt-alpha`, `projekt-beta`; użytkownicy tworzą własne, publiczne lub prywatne.

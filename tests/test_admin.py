@@ -110,9 +110,10 @@ def test_no_setup_key_once_admin_exists(capfd, client):
 
 def test_admin_key_command_prints_working_key(client):
     """`python main.py admin-key` – awaryjny klucz z konsoli serwera."""
-    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    # UTF-8 po obu stronach: na Windows konsola procesu potomnego domyślnie używa cp1250 (znaki „–”, „ł”).
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "PYTHONIOENCODING": "utf-8"}
     result = subprocess.run([sys.executable, "main.py", "admin-key"], cwd=ROOT, env=env, capture_output=True,
-                            text=True, timeout=60)
+                            text=True, encoding="utf-8", timeout=60)
     assert result.returncode == 0, result.stderr
     key = KEY_RE.search(result.stderr).group(1)
     assert setup_admin(client, key=key).status_code == 201

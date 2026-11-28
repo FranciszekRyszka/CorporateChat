@@ -18,12 +18,14 @@ from collections import deque
 from collections.abc import Mapping
 from pathlib import Path
 
-from argon2 import PasswordHasher
+from argon2 import PasswordHasher, profiles
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from cryptography.fernet import Fernet, InvalidToken
 
-# Domyślne parametry argon2-cffi to profil RFC 9106 „low memory” (64 MiB, t=3, p=4).
-_password_hasher = PasswordHasher()
+# Profil RFC 9106 „low memory” (Argon2id, 64 MiB, t=3, p=4, sól 16 B) ustawiony jawnie, a nie przez domyślne
+# wartości biblioteki: zmiana parametrów jest wtedy świadoma, a stare hashe przelicza password_needs_rehash.
+PASSWORD_HASH_PARAMETERS = profiles.RFC_9106_LOW_MEMORY
+_password_hasher = PasswordHasher.from_parameters(PASSWORD_HASH_PARAMETERS)
 # Hash weryfikowany, gdy użytkownik nie istnieje – logowanie trwa wtedy tyle samo,
 # więc czas odpowiedzi nie zdradza, czy konto istnieje.
 _DUMMY_HASH = _password_hasher.hash(secrets.token_urlsafe(16))
@@ -41,6 +43,14 @@ def verify_password(password_hash: str | None, password: str) -> bool:
         _matches(_DUMMY_HASH, password)
         return False
     return _matches(password_hash, password)
+
+
+def password_needs_rehash(password_hash: str) -> bool:
+    """Czy hash ma inne parametry niż obecne (np. słabsze, sprzed zmiany profilu) i trzeba go przeliczyć.
+
+    Wywoływać tylko po udanej weryfikacji – wtedy znamy hasło i wiemy, że hash jest poprawny.
+    """
+    return _password_hasher.check_needs_rehash(password_hash)
 
 
 def _matches(password_hash: str, password: str) -> bool:

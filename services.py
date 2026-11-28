@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 import oidc
 from models import (Admin, AdminSession, AdminSetupKey, AppSetting, AuthSession, Message, Room, RoomMember, User,
                     UserIdentity, utcnow)
-from security import SecretBox, hash_password, hash_token, new_session_token, verify_password
+from security import SecretBox, hash_password, hash_token, new_session_token, password_needs_rehash, verify_password
 
 SYSTEM_USER = "system"
 RESERVED_USERNAMES = {SYSTEM_USER}
@@ -243,6 +243,10 @@ def authenticate(db: Session, username: str | None, password: str | None) -> Use
         user = None
     if not verify_password(user.password_hash if user else None, password or ""):
         raise Unauthorized("Nieprawidłowy nick lub hasło")
+    if password_needs_rehash(user.password_hash):
+        # Hash ze starszymi parametrami przeliczamy teraz, póki znamy hasło – w bazie nie zostają słabe hashe.
+        user.password_hash = hash_password(password)
+        db.commit()
     return user
 
 
