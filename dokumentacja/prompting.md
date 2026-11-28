@@ -25,6 +25,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 18 | 2026-11-27, 18:25 | „dodaj poprzednią wiadomosc do prompting.md” | Dopisane wpisy 17 i 18 |
 | 19 | 2026-11-27, 18:26 | „chce, zebys przetestowal ta aplikacje tymi testami, zarowno browser jak i security. Jezeli sa jeszcze inne testy, chcialbym, zebys je rowniez wykonal…” | Uruchomione wszystkie testy: 113 passed, 33 xfailed (otwarte luki), 0 failed |
 | 20 | 2026-11-27, 18:30 | „Zapisz wszystkie niezbędne informacje do pliku testing.md, wraz z informacjami o wykonanych testach. Zapisz tą wiadomosc, jak i kazda następną do pliku prompting.md” | Plik `testing.md` |
+| 21 | 2026-11-28, 14:54 | „Utwórz katalog dokumentacja. Przenieś pliki owasp.md, prompting.md, testing.md oraz zalozenia.md do katalogu dokumentacja…” | Pliki `.md` w katalogu `dokumentacja/`, commit |
 
 ## Szczegóły
 
@@ -206,7 +207,16 @@ System: Windows.
   weryfikacja samych testów (`--runxfail`, testy mutacyjne), wyniki z wersjami środowiska, historia uruchomień.
 - Od tego promptu każdy kolejny prompt jest dopisywany do `prompting.md`.
 
+### 21. Katalog dokumentacja (2026-11-28, 14:54)
+
+System: macOS.
+
+- Nowy katalog `dokumentacja/`; przeniesione do niego (`git mv`) `owasp.md`, `prompting.md`, `testing.md`
+  i `zalozenia.md`. `README.md` zostaje w głównym katalogu.
+- Treść przeniesionych plików bez zmian (poza tym wpisem); pliki nie miały względnych linków, więc nic się nie zepsuło.
+- Commit z wiadomością „Przeniesienie plików md do katalogu dokumentacja w celu zwiększenia przejrzystości repozytorium”.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20 wykonano na Windows, a prompty 4–12 i 14 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20 wykonano na Windows, a prompty 4–12, 14 i 21 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`).
