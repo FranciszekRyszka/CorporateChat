@@ -34,6 +34,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 27 | 2026-11-28, 23:14 | „zrób commit i push” | Commit z przeliczaniem hashy haseł na `main` i push |
 | 28 | 2026-11-28, 23:15 | „napraw niestabilny test test_admin_panel_in_browser” | Naprawiony wyścig w `static/admin.js` (formularz SSO nadpisywany spóźnioną odpowiedzią), deterministyczny test regresji; 253 testy |
 | 29 | 2026-11-28, 23:45 | „zrób commit i push” | Commit z naprawą wyścigu w panelu administratora na `main` i push |
+| 30 | 2026-11-29, 16:59 | „Jakich mechanizmów użyłes do naprawy tej aplikacji bazując na pliku owasp.md oraz testing.md. Chciałbym, żebys utworzyl plik naprawa.md…” | Plik `dokumentacja/naprawa.md`: mechanizmy naprawy w 9 warstwach, mapa znalezisko → mechanizm → test |
+| 31 | 2026-11-29, 17:03 | „zrób commit i push” | Commit z `naprawa.md` na `main` i push |
 
 ## Szczegóły
 
@@ -357,7 +359,27 @@ System: Windows.
 - Commit „Naprawa wyścigu w formularzu SSO panelu administratora” bezpośrednio na `main`
   (zmiany z promptu 28 i ten wpis), push na GitHub.
 
+### 30. Dokument naprawy (2026-11-29, 16:59)
+
+System: Windows.
+
+- `dokumentacja/naprawa.md`: metoda (testy z `testing.md` jako specyfikacja – `xfail(strict=True)` → `XPASS` → usunięcie
+  znacznika), mechanizmy w 9 warstwach (uwierzytelnianie, autoryzacja, ochrona przeglądarki, walidacja, odporność,
+  integralność, logowanie i błędy, kryptografia, łańcuch dostaw), mapa 22 znalezisk → mechanizm → test, luki znalezione
+  w trakcie naprawy (m.in. brak sprawdzania `aud` w Authlib, SSRF w teście połączenia), weryfikacja i zadania wdrożeniowe.
+- Opis oparty na obecnym kodzie (commit `43a82e5`), a nie tylko na historii: każdy mechanizm sprawdzony w źródłach,
+  każdy przywołany test istnieje. Większość napraw wykonano w sesji na macOS (prompty 22–24).
+- `pip-audit -r requirements.txt -r requirements-dev.txt`: brak znanych podatności.
+- Bez zmian w kodzie.
+
+### 31. Commit i push (2026-11-29, 17:03)
+
+System: Windows.
+
+- Commit „Dodanie dokumentu naprawa.md z opisem mechanizmów naprawy luk OWASP” bezpośrednio na `main`
+  (plik z promptu 30 i ten wpis), push na GitHub.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–29 wykonano na Windows, a prompty 4–12, 14, 21–25 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).
