@@ -34,13 +34,14 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | `tests/conftest.py` | – | – | Tymczasowe bazy, fixture `client` (TestClient), `idp` (testowy dostawca OIDC), `live_server`, `browser`, `open_page`, helpery `as_user()`, `forged_identity()`, `session_cookie()` |
 | `tests/fake_idp.py` | – | – | Testowy dostawca OpenID Connect zamiast Keycloaka / Authentika |
 | `tests/test_api.py` | 15 | – | REST API, konta i sesje, reguły biznesowe, pokoje prywatne |
-| `tests/test_databases.py` | 4 | – | Podział danych na `users.db` i `messages.db`, przechowywanie haseł i tokenów |
+| `tests/test_databases.py` | 6 | – | Podział danych na `users.db` i `messages.db`, przechowywanie haseł i tokenów |
 | `tests/test_websocket.py` | 7 | – | Czat na żywo przez WebSocket |
+| `tests/test_ui.py` | 2 | 2 × `browser` | Interfejs czatu w przeglądarce: zakładanie konta z powtórzeniem hasła |
 | `tests/test_security_owasp.py` | 75 | `security` | Znaleziska z `owasp.md` (A01–A10) |
 | `tests/test_security_xss.py` | 82 | `security`, 4 × `browser` | Cross-Site Scripting (czat i panel administratora) |
 | `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
 | `tests/test_admin.py` | 42 | `security`, 1 × `browser` | Panel administratora |
-| **Razem** | **251** | | |
+| **Razem** | **255** | | |
 
 Znaczniki są zarejestrowane w `pytest.ini`:
 
@@ -84,6 +85,10 @@ token sesji tylko jako skrót.
 **`test_websocket.py`** – historia po połączeniu i broadcast, odrzucenie pustej i binarnej wiadomości, zdarzenia z REST
 widoczne w WebSocket (nowa i usunięta wiadomość), powiadomienie o usunięciu pokoju, zamknięcie połączenia po wylogowaniu
 (`4401`), odrzucenie nieistniejącego pokoju (`4404`) i braku lub nieważnej sesji (`4401`).
+
+**`test_ui.py`** (przeglądarka) – zakładanie konta wymaga dwukrotnego wpisania hasła: przy różnych hasłach konto nie powstaje
+i powtórzenie trzeba wpisać od nowa, przy zgodnych konto powstaje i użytkownik jest zalogowany; po wylogowaniu i po
+„Mam już konto” formularz wraca do logowania (hasło wpisywane raz).
 
 ## Testy bezpieczeństwa – konwencja `xfail`
 
@@ -316,7 +321,7 @@ i ręcznie (zakładka **Actions** → **Testy** → **Run workflow**).
 
 Szczegóły:
 
-- `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 7 testów przeglądarkowych.
+- `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 9 testów przeglądarkowych.
 - Artefakt `wyniki-testow-python-<wersja>` (14 dni): raporty JUnit obu kroków i ślady Playwrighta z nieudanych testów
   (do obejrzenia w https://trace.playwright.dev).
 - Bezpieczeństwo potoku: uprawnienia tylko do odczytu (`contents: read`), akcje przypięte do pełnych SHA commitów,
@@ -391,3 +396,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-11-28 | Windows 11 | 253 passed (2 z 2 uruchomień), `-m browser` 7 passed (3 z 3) | Naprawiony niestabilny `test_admin_panel_in_browser`. Przyczyna to wyścig w `static/admin.js`, a nie kolejność testów: spóźniona konfiguracja SSO z serwera nadpisywała wpisane pola. Formularz jest zablokowany do czasu wczytania danych; test spowalnia odpowiedź serwera o 0,5 s, więc wyścig jest odtwarzany przy każdym uruchomieniu |
 | 2026-12-13 | macOS 27.2.1 | 246 passed (bez przeglądarki) + 7 passed (`-m browser`) | Kroki z GitHub Actions uruchomione lokalnie z `REQUIRE_BROWSER_TESTS=1` i `PLAYWRIGHT_TRACE_DIR`; sprawdzone też: brak przeglądarki → błąd zamiast pominięcia, ślad zapisywany tylko dla nieudanego testu |
 | 2026-12-13 | GitHub Actions, Ubuntu 24.04 | Python 3.12.16: 246 + 7 passed; Python 3.15.2: 246 + 7 passed; pip-audit: brak znanych podatności | Pierwszy przebieg CI (commit `56c49b3`, run 49103006798, 1 min 38 s). Testy przeglądarkowe wykonane w Chromium (Chrome Headless Shell 159), żaden nie został pominięty. 1 ostrzeżenie `DeprecationWarning` z `fastapi/telemetry` (moduł `opentelemetry._logs`) – z biblioteki, nie z testów |
+| 2026-12-13 | macOS 27.2.1 | 255 passed (w tym 9 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Powtórzenie hasła przy zakładaniu konta: 2 nowe testy w `test_ui.py`; poprawione liczby w tabeli „Struktura” (`test_databases.py` ma 6 testów) |

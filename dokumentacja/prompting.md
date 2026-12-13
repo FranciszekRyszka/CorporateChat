@@ -39,6 +39,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 32 | 2026-12-13, 12:11 | „Chciałbym, zebys dodal testy automatyczne aplikacji poprzez np. Playwright do Github Actions.” | Workflow `.github/workflows/tests.yml`: wszystkie testy (w tym 7 przeglądarkowych w Chromium) na Pythonie 3.12 i 3.15 oraz `pip-audit` |
 | 33 | 2026-12-13, 12:22 | „Testy przeszly, chcialbym, zebys sprawdzil ich rezultat. Przeszly pozytywnie.” | Weryfikacja pierwszego przebiegu GitHub Actions: 3/3 zadania zielone, 253 testy na obu wersjach Pythona, w tym 7 przeglądarkowych |
 | 34 | 2026-12-13, 12:33 | „Chcialbym, zebys przejrzal jeszcze raz interfejs aplikacji. Czy moglbys go przerobic, zeby nie wygladal jakby byl wygenerowany przez sztuczna inteligencje?…” | Nowy wygląd czatu i panelu (motyw korytarza biurowca: lamperia, tabliczki, czcionka Overpass), wersja na telefon; logika bez zmian |
+| 35 | 2026-12-13, 12:45 | „W przypadku tworzenia konta uzytkownika wolalbym, zeby musial podac dwukrotnie haslo” | Pole „Powtórz hasło” przy zakładaniu konta; 2 testy przeglądarkowe |
+| 36 | 2026-12-13, 12:47 | „zrób commit i push” | Commit z powtórzeniem hasła przy zakładaniu konta na `main` i push |
 
 ## Szczegóły
 
@@ -443,7 +445,27 @@ Przegląd interfejsu na zrzutach ekranu (Playwright, przykładowe dane): wygląd
   Wynik: 253 passed (w tym 7 przeglądarkowych z `REQUIRE_BROWSER_TESTS=1`); w przeglądarce brak błędów konsoli i naruszeń CSP,
   czcionki ładowane z serwera aplikacji.
 
+### 35. Powtórzenie hasła przy zakładaniu konta (2026-12-13, 12:45)
+
+System: macOS.
+
+- Formularz wejścia do czatu ma dwa tryby. Logowanie (domyślne) – hasło raz, jak dotąd. „Załóż konto” przełącza na zakładanie
+  konta: pojawia się pole „Powtórz hasło”, przycisk „Załóż konto” wysyła formularz, a „Mam już konto” wraca do logowania.
+- Konto powstaje dopiero przy zgodnych hasłach; przy różnych – komunikat „Hasła nie są takie same – wpisz je ponownie.”,
+  pole powtórzenia jest czyszczone, a żądanie do serwera nie jest wysyłane. Po wylogowaniu formularz wraca do logowania.
+- Sprawdzenie jest w przeglądarce, a nie w API: oba hasła wpisuje ta sama osoba, więc to ochrona przed literówką,
+  a nie zabezpieczenie – drugie pole w API nie dałoby żadnej ochrony, a wymagałoby zmiany klientów i testów.
+- `tests/test_ui.py`: 2 testy przeglądarkowe (różne hasła → brak konta, zgodne → konto i logowanie, powrót do logowania).
+  Wynik: 255 passed, w tym 9 przeglądarkowych. W `testing.md` poprawione też nieaktualne liczby testów.
+- Konto administratora (`/admin`, klucz instalacyjny) nadal ma jedno pole hasła – prompt dotyczył kont użytkowników.
+
+### 36. Commit i push (2026-12-13, 12:47)
+
+System: macOS.
+
+- Commit „Powtórzenie hasła przy zakładaniu konta” bezpośrednio na `main` (zmiany z promptu 35 i ten wpis), push na GitHub.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–34 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–36 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

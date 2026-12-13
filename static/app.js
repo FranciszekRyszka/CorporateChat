@@ -44,8 +44,8 @@ function showLogin(message) {
   me = null; current = null; rooms = [];
   $("app").classList.add("hidden");
   $("auth").classList.remove("hidden");
+  setAuthMode("login");
   $("authError").textContent = message || "";
-  $("username").focus();
 }
 
 function showApp(user) {
@@ -72,7 +72,7 @@ async function authenticate(path) {
   $("authError").textContent = "";
   try {
     const user = await api("POST", path, {username, password});
-    $("password").value = "";
+    $("password").value = ""; $("password2").value = "";
     showApp(user);
   } catch (e) {
     $("authError").textContent = e.message;
@@ -97,8 +97,37 @@ function takeSsoError() {
   return "Logowanie przez SSO nie powiodło się. Spróbuj ponownie.";
 }
 
-$("authForm").addEventListener("submit", e => { e.preventDefault(); authenticate("/auth/login"); });
-$("registerBtn").addEventListener("click", () => authenticate("/users"));
+// Formularz ma dwa tryby: logowanie (domyślnie) i zakładanie konta, w którym hasło trzeba wpisać dwa razy.
+function setAuthMode(mode) {
+  const register = mode === "register";
+  $("authForm").dataset.mode = mode;
+  $("confirmGroup").classList.toggle("hidden", !register);
+  $("password2").required = register;
+  $("password2").value = "";
+  $("password").autocomplete = register ? "new-password" : "current-password";
+  $("passwordHint").textContent = register ? "Hasło: od 12 znaków, inne niż nick." : "Nowe konto: hasło od 12 znaków.";
+  $("loginBtn").classList.toggle("hidden", register);
+  $("registerBtn").classList.toggle("hidden", register);
+  $("createBtn").classList.toggle("hidden", !register);
+  $("backToLoginBtn").classList.toggle("hidden", !register);
+  $("authError").textContent = "";
+  ($("username").value.trim() ? (register ? $("password2") : $("password")) : $("username")).focus();
+}
+
+$("authForm").addEventListener("submit", e => {
+  e.preventDefault();
+  if ($("authForm").dataset.mode !== "register") {
+    authenticate("/auth/login");
+  } else if ($("password").value !== $("password2").value) {
+    $("authError").textContent = "Hasła nie są takie same – wpisz je ponownie.";
+    $("password2").value = "";
+    $("password2").focus();
+  } else {
+    authenticate("/users");
+  }
+});
+$("registerBtn").addEventListener("click", () => setAuthMode("register"));
+$("backToLoginBtn").addEventListener("click", () => setAuthMode("login"));
 $("logoutBtn").addEventListener("click", async () => {
   try { await api("POST", "/auth/logout"); } catch (_) { /* sesja mogła już wygasnąć */ }
   showLogin("");

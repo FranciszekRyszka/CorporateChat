@@ -111,6 +111,7 @@ label { font-size: 0.85rem; font-weight: 600; }
 .card .tagline { font-size: 1.6rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; margin: 0.2rem 0 1.4rem; }
 .card form { display: flex; flex-direction: column; gap: 0.4rem; }
 .card label { margin-top: 0.3rem; }
+.card .field-group { display: flex; flex-direction: column; gap: 0.4rem; }
 .card .buttons { display: flex; gap: 0.5rem; margin-top: 0.8rem; }
 .card .buttons button { flex: 1; padding: 0.6rem; }
 .card .sso { display: block; text-align: center; padding: 0.65rem; border-radius: 3px; background: var(--grafit); color: #fff;

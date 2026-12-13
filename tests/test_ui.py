@@ -1,0 +1,50 @@
+"""Zachowanie interfejsu czatu w prawdziwej przeglądarce (Playwright)."""
+import pytest
+
+import services
+from conftest import TEST_PASSWORD
+from database import SessionLocal
+
+
+def account_exists(username: str) -> bool:
+    with SessionLocal() as db:
+        return services._find_user(db, username) is not None
+
+
+@pytest.mark.browser
+def test_registration_requires_password_twice(live_server, open_page):
+    page = open_page(live_server)
+    page.wait_for_selector("#authForm:not(.hidden)")
+    assert page.locator("#password2").is_hidden()  # przy logowaniu hasło wpisuje się raz
+
+    page.click("#registerBtn")
+    page.wait_for_selector("#password2:visible")
+    page.fill("#username", "nowa.osoba")
+    page.fill("#password", TEST_PASSWORD)
+    page.fill("#password2", TEST_PASSWORD + "x")
+    page.click("#createBtn")
+    page.wait_for_function("() => document.getElementById('authError').textContent.includes('nie są takie same')")
+    assert page.locator("#auth").is_visible()
+    assert page.input_value("#password2") == ""  # błędne powtórzenie trzeba wpisać od nowa
+    assert not account_exists("nowa.osoba")
+
+    page.fill("#password2", TEST_PASSWORD)
+    page.press("#password2", "Enter")
+    page.wait_for_selector("#app:not(.hidden)")
+    assert page.text_content("#me") == "nowa.osoba"
+    assert account_exists("nowa.osoba")
+
+    page.click("#logoutBtn")
+    page.wait_for_selector("#auth:not(.hidden)")
+    assert page.locator("#password2").is_hidden() and page.locator("#loginBtn").is_visible()
+
+
+@pytest.mark.browser
+def test_back_to_login_hides_password_confirmation(live_server, open_page):
+    page = open_page(live_server)
+    page.wait_for_selector("#authForm:not(.hidden)")
+    page.click("#registerBtn")
+    page.wait_for_selector("#password2:visible")
+    page.click("#backToLoginBtn")
+    assert page.locator("#password2").is_hidden()
+    assert page.locator("#loginBtn").is_visible() and page.locator("#createBtn").is_hidden()
