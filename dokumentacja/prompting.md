@@ -43,6 +43,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 36 | 2026-12-13, 12:47 | „zrób commit i push” | Commit z powtórzeniem hasła przy zakładaniu konta na `main` i push |
 | 37 | 2026-12-13, 12:50 | „dodaj powtórzenie hasła także w panelu administratora” | Pole „Powtórz hasło” przy zakładaniu konta administratora; test przeglądarkowy |
 | 38 | 2026-12-13, 12:52 | „zrób commit i push” | Commit z powtórzeniem hasła w panelu administratora na `main` i push |
+| 39 | 2026-12-13, 13:09 | „Przy wprowadzaniu hasla dla nowego uzytkownika wyswietla sie tylko informacja o 12 znakach wymaganych…” | Przy zakładaniu konta znów widać komunikaty serwera o regułach hasła; podpowiedź zgodna z regułami |
 
 ## Szczegóły
 
@@ -485,7 +486,21 @@ System: macOS.
 - Commit „Powtórzenie hasła przy zakładaniu konta administratora” bezpośrednio na `main` (zmiany z promptu 37 i ten wpis),
   push na GitHub.
 
+### 39. Komunikaty o regułach hasła (2026-12-13, 13:09)
+
+System: macOS.
+
+- Przyczyna: od promptu 35 „Załóż konto” wysyła formularz, więc przeglądarka sprawdzała atrybut `minlength="12"`
+  i pokazywała własny dymek (tylko o 12 znakach, w języku przeglądarki) zamiast komunikatu serwera. Wcześniej przycisk
+  wysyłał dane prosto do serwera i było widać komunikat z `services.validate_password`.
+- Naprawa: formularze zakładania konta w czacie i w panelu administratora mają `novalidate` i nie mają `minlength` –
+  o poprawności decyduje serwer, a w polu błędu wyświetla się jego komunikat, np. „Hasło musi mieć od 12 do 128 znaków”,
+  „Hasło nie może być takie samo jak nick”, „Nick: 1-32 znaki…”. Sprawdzenie zgodności obu haseł zostaje w przeglądarce.
+- Podpowiedź pod polem zgodna z regułami serwera: „Hasło: od 12 do 128 znaków, inne niż nick.” (czat i panel).
+- Testy: 3 nowe przypadki w `test_ui.py` (za krótkie, puste, takie jak nick), przypadek za krótkiego hasła w teście zakładania
+  konta administratora. Wynik: 259 passed, w tym 13 przeglądarkowych; na kopii ze starą walidacją przeglądarki nowe testy zawodzą.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–38 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–39 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

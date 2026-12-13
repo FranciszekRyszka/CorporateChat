@@ -475,6 +475,12 @@ def test_admin_setup_requires_password_twice(live_server, open_page):
         assert db.query(Admin).count() == 0
         assert db.query(AdminSetupKey).filter_by(key_hash=hash_token(key)).count() == 1  # klucz nie został zużyty
 
+    page.fill("#setupPassword", "krotkie")  # komunikat z mechanizmu tworzenia konta, nie dymek przeglądarki
+    page.fill("#setupPassword2", "krotkie")
+    page.click("#adminSetup button[type=submit]")
+    page.wait_for_function("() => document.getElementById('authError').textContent.includes('od 12 do 128 znaków')")
+
+    page.fill("#setupPassword", ADMIN_PASSWORD)
     page.fill("#setupPassword2", ADMIN_PASSWORD)
     page.click("#adminSetup button[type=submit]")
     page.wait_for_selector("#panel:not(.hidden)")

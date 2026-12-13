@@ -25,17 +25,19 @@
       <button id="showSetup" type="button" class="link-button">Mam klucz instalacyjny – utwórz konto administratora</button>
     </form>
 
-    <form id="adminSetup" class="hidden">
+    <!-- novalidate: o poprawności danych decyduje serwer i to jego komunikat widzi administrator -->
+    <form id="adminSetup" class="hidden" novalidate>
       <p id="setupIntro" class="hint">Utwórz konto administratora. Klucz instalacyjny jest jednorazowy – pokazuje się
         na konsoli serwera przy pierwszym uruchomieniu (albo generuje go inny administrator).</p>
       <label for="setupKey">Klucz instalacyjny</label>
       <input id="setupKey" type="password" autocomplete="off" maxlength="256" required>
       <label for="setupUsername">Nick administratora</label>
       <input id="setupUsername" autocomplete="username" maxlength="32" required>
-      <label for="setupPassword">Hasło (od 12 znaków)</label>
-      <input id="setupPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+      <label for="setupPassword">Hasło</label>
+      <input id="setupPassword" type="password" autocomplete="new-password" maxlength="128" required>
       <label for="setupPassword2">Powtórz hasło</label>
-      <input id="setupPassword2" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+      <input id="setupPassword2" type="password" autocomplete="new-password" maxlength="128" required>
+      <p class="hint">Hasło: od 12 do 128 znaków, inne niż nick.</p>
       <div class="buttons"><button type="submit">Utwórz konto administratora</button></div>
       <button id="showLogin" type="button" class="link-button">Mam już konto – zaloguj się</button>
     </form>

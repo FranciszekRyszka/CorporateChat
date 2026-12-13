@@ -14,16 +14,17 @@
     <p class="tagline">Czat zespołów projektowych</p>
     <a id="ssoBtn" class="sso hidden" href="/auth/sso/login">Zaloguj przez <span id="ssoName">SSO</span></a>
     <p id="ssoSeparator" class="separator hidden">albo nickiem i hasłem</p>
-    <form id="authForm" class="hidden" data-mode="login">
+    <!-- novalidate: o poprawności nicku i hasła decyduje serwer i to jego komunikat widzi użytkownik -->
+    <form id="authForm" class="hidden" data-mode="login" novalidate>
       <label for="username">Nick</label>
       <input id="username" autocomplete="username" maxlength="32" required>
       <label for="password">Hasło</label>
-      <input id="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required>
+      <input id="password" type="password" autocomplete="current-password" maxlength="128" required>
       <div id="confirmGroup" class="field-group hidden">
         <label for="password2">Powtórz hasło</label>
-        <input id="password2" type="password" autocomplete="new-password" minlength="12" maxlength="128">
+        <input id="password2" type="password" autocomplete="new-password" maxlength="128">
       </div>
-      <p id="passwordHint" class="hint">Nowe konto: hasło od 12 znaków.</p>
+      <p id="passwordHint" class="hint">Nowe konto: hasło od 12 do 128 znaków.</p>
       <div class="buttons">
         <button id="loginBtn" type="submit">Zaloguj</button>
         <button id="registerBtn" type="button" class="secondary">Załóż konto</button>

@@ -105,7 +105,8 @@ function setAuthMode(mode) {
   $("password2").required = register;
   $("password2").value = "";
   $("password").autocomplete = register ? "new-password" : "current-password";
-  $("passwordHint").textContent = register ? "Hasło: od 12 znaków, inne niż nick." : "Nowe konto: hasło od 12 znaków.";
+  // Te same reguły co w services.validate_password; przy błędzie wyświetla się komunikat serwera.
+  $("passwordHint").textContent = register ? "Hasło: od 12 do 128 znaków, inne niż nick." : "Nowe konto: hasło od 12 do 128 znaków.";
   $("loginBtn").classList.toggle("hidden", register);
   $("registerBtn").classList.toggle("hidden", register);
   $("createBtn").classList.toggle("hidden", !register);

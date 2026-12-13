@@ -48,3 +48,27 @@ def test_back_to_login_hides_password_confirmation(live_server, open_page):
     page.click("#backToLoginBtn")
     assert page.locator("#password2").is_hidden()
     assert page.locator("#loginBtn").is_visible() and page.locator("#createBtn").is_hidden()
+
+
+@pytest.mark.parametrize(
+    ("username", "password", "message"),
+    [
+        ("nowa.osoba", "krotkie", "Hasło musi mieć od 12 do 128 znaków"),
+        ("", "", "Nick: 1-32 znaki"),
+        ("Dlugi.Nick.Ala", "dlugi.nick.ala", "Hasło nie może być takie samo jak nick"),
+    ],
+    ids=["za-krotkie", "puste", "haslo-jak-nick"],
+)
+@pytest.mark.browser
+def test_registration_shows_server_password_rules(live_server, open_page, username, password, message):
+    """Komunikat pochodzi z mechanizmu tworzenia konta (services.py), a nie z walidacji przeglądarki."""
+    page = open_page(live_server)
+    page.wait_for_selector("#authForm:not(.hidden)")
+    page.click("#registerBtn")
+    page.fill("#username", username)
+    page.fill("#password", password)
+    page.fill("#password2", password)
+    page.click("#createBtn")
+    page.wait_for_function(f"() => document.getElementById('authError').textContent.includes({message!r})")
+    assert page.locator("#auth").is_visible()
+
