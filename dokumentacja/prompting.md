@@ -46,6 +46,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 39 | 2026-12-13, 13:09 | „Przy wprowadzaniu hasla dla nowego uzytkownika wyswietla sie tylko informacja o 12 znakach wymaganych…” | Przy zakładaniu konta znów widać komunikaty serwera o regułach hasła; podpowiedź zgodna z regułami |
 | 40 | 2026-12-13, 13:17 | „zrób commit, obecnie wymagane jest tylko co najmniej 12 znakow w hasle. Chcialbym, zeby wymagane haslo bylo skomplikowane, tj. co najmniej 2 duze litery, 2 cyfry, 2 znaki specjalne itd” | Commit `69cc19d`; hasło: po 2 wielkie i małe litery, cyfry i znaki specjalne; reguły w podpowiedzi podawane przez serwer |
 | 41 | 2026-12-13, 13:33 | „Chcialbym, zebys zweryfikowal dzialanie panelu admina. Chcialem utworzyc konto admina korzystajac z klucza instalacyjnego, ale otrzymalem komunikat, ze juz wygasl lub jest nieprawidlowy…” | Przyczyna odtworzona: drugie uruchomienie unieważniało klucz działającego serwera; naprawa i testy |
+| 42 | 2026-12-13, 13:50 | „Czy jest mozliwosc, zeby Playwright na Githubie tworzyl krotkie filmy ze swoich testow? Testy teorerycznie przeszly, ale chcialbym wiedziec jak to dokladnie zostalo sprawdzone” | Nagrania `.webm` ze wszystkich testów przeglądarkowych jako artefakt GitHub Actions; tabela „co widać / co sprawdza test” |
+| 43 | 2026-12-13, 13:57 | „Zrob commit i push” | Commit z nagraniami testów przeglądarkowych na `main`, push i sprawdzenie przebiegu w GitHub Actions |
 
 ## Szczegóły
 
@@ -539,7 +541,28 @@ System: macOS.
   Scenariusz z drugim uruchomieniem powtórzony na kopii projektu po naprawie – konto administratora powstaje.
 - README i `testing.md` zaktualizowane.
 
+### 42. Nagrania testów przeglądarkowych (2026-12-13, 13:50)
+
+System: macOS.
+
+- `tests/conftest.py`: przy ustawionym `PLAYWRIGHT_VIDEO_DIR` każda strona otwarta w teście nagrywa film (1280×720)
+  także w testach udanych; plik `<test>-<nr strony>-<rola>.webm`, przy nieudanym teście z dopiskiem `NIEUDANY`.
+  `open_page` przyjmuje rolę strony (ofiara, atakujący, czat, panel) – nazwa filmu mówi, czyj to ekran.
+  Bez zmiennej (lokalnie) zachowanie bez zmian.
+- `.github/workflows/tests.yml`: nagrywanie w obu zadaniach testów, osobny artefakt `nagrania-testow-python-<wersja>`
+  (14 dni), lista nagrań i link do pobrania w podsumowaniu przebiegu (zakładka Summary). Raporty i ślady w osobnym artefakcie.
+- Sprawdzone lokalnie: 16 filmów (ok. 2 MB) z 14 testów; klatki z odtworzonych filmów pokazują m.in. payloady XSS jako tekst
+  na ekranie ofiary i zalogowanie po założeniu konta. `actionlint` bez uwag, 269 passed.
+- `testing.md`: opis nagrań i tabela – co widać na każdym filmie i co test sprawdza dodatkowo (np. `window.__xss`).
+
+### 43. Commit i push (2026-12-13, 13:57)
+
+System: macOS.
+
+- Commit „Nagrania testów przeglądarkowych w GitHub Actions” bezpośrednio na `main` (zmiany z promptu 42 i ten wpis),
+  push na GitHub i sprawdzenie, czy przebieg zapisał artefakt z filmami.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–41 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–43 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

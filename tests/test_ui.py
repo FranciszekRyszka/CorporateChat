@@ -13,7 +13,7 @@ def account_exists(username: str) -> bool:
 
 @pytest.mark.browser
 def test_registration_requires_password_twice(live_server, open_page):
-    page = open_page(live_server)
+    page = open_page(live_server, "czat")
     page.wait_for_selector("#authForm:not(.hidden)")
     assert page.locator("#password2").is_hidden()  # przy logowaniu hasło wpisuje się raz
     assert page.locator("#passwordHint").is_hidden()
@@ -43,7 +43,7 @@ def test_registration_requires_password_twice(live_server, open_page):
 
 @pytest.mark.browser
 def test_back_to_login_hides_password_confirmation(live_server, open_page):
-    page = open_page(live_server)
+    page = open_page(live_server, "czat")
     page.wait_for_selector("#authForm:not(.hidden)")
     page.click("#registerBtn")
     page.wait_for_selector("#password2:visible")
@@ -65,7 +65,7 @@ def test_back_to_login_hides_password_confirmation(live_server, open_page):
 @pytest.mark.browser
 def test_registration_shows_server_password_rules(live_server, open_page, username, password, message):
     """Komunikat pochodzi z mechanizmu tworzenia konta (services.py), a nie z walidacji przeglądarki."""
-    page = open_page(live_server)
+    page = open_page(live_server, "czat")
     page.wait_for_selector("#authForm:not(.hidden)")
     page.click("#registerBtn")
     page.fill("#username", username)

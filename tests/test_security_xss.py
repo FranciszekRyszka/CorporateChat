@@ -221,7 +221,7 @@ def test_xss_stored_in_history_does_not_execute_for_victim(live_server, open_pag
         for payload in XSS_PAYLOADS:
             assert api.post("/rooms/general/messages", json={"text": payload}, headers=attacker).status_code == 201
 
-    victim = open_page(live_server)
+    victim = open_page(live_server, "ofiara")
     enter_room(victim, "ofiara", "general")
     wait_for_messages(victim, len(XSS_PAYLOADS))
     assert_not_executed(victim)
@@ -231,9 +231,9 @@ def test_xss_stored_in_history_does_not_execute_for_victim(live_server, open_pag
 
 @pytest.mark.browser
 def test_xss_sent_live_over_websocket_does_not_execute(live_server, open_page):
-    victim = open_page(live_server)
+    victim = open_page(live_server, "ofiara")
     enter_room(victim, "ofiara", "general")
-    attacker = open_page(live_server)
+    attacker = open_page(live_server, "atakujacy")
     enter_room(attacker, "atakujacy", "general")
 
     for payload in XSS_PAYLOADS:
@@ -254,7 +254,7 @@ def test_xss_in_room_description_does_not_execute(live_server, open_page):
         res = api.post("/rooms", json={"name": "xss", "description": payload}, headers=as_user("atakujacy"))
         assert res.status_code == 201
 
-    victim = open_page(live_server)
+    victim = open_page(live_server, "ofiara")
     enter_room(victim, "ofiara", "xss")
     assert_not_executed(victim)
     assert victim.locator("#desc").text_content() == payload
@@ -267,7 +267,7 @@ def test_xss_in_older_history_page_does_not_execute(live_server, open_page):
     # 50 wypełniaczy wypycha payloady poza pierwszą stronę historii.
     seed_messages("atakujacy", "general", XSS_PAYLOADS + [f"wypełniacz {i}" for i in range(50)])
 
-    victim = open_page(live_server)
+    victim = open_page(live_server, "ofiara")
     enter_room(victim, "ofiara", "general")
     wait_for_messages(victim, 50)
     victim.click("#loadOlder")

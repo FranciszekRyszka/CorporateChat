@@ -205,7 +205,7 @@ def test_local_login_can_be_disabled(client, monkeypatch):
 def test_sso_login_in_browser(live_server, open_page, idp):
     """Pełny przepływ w Chromium: aplikacja (127.0.0.1) i dostawca (localhost) to różne witryny,
     jak czat i firmowy Keycloak – sprawdza m.in., czy ciasteczka SameSite przetrwają przekierowania."""
-    page = open_page(live_server)
+    page = open_page(live_server, "czat")
     page.wait_for_selector("#ssoBtn:not(.hidden)")
     assert page.text_content("#ssoBtn") == "Zaloguj przez Keycloak"
     page.click("#ssoBtn")
@@ -223,7 +223,7 @@ def test_sso_login_in_browser(live_server, open_page, idp):
 @pytest.mark.browser
 def test_sso_error_is_shown_in_browser(live_server, open_page, idp):
     idp.tamper = {"claims": {"aud": "inna-aplikacja"}}
-    page = open_page(live_server)
+    page = open_page(live_server, "czat")
     page.wait_for_selector("#ssoBtn:not(.hidden)")
     page.click("#ssoBtn")
     page.wait_for_selector("#auth:not(.hidden)")

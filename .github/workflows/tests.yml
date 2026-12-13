@@ -37,6 +37,8 @@ jobs:
       REQUIRE_BROWSER_TESTS: "1"
       # Ślady Playwrighta (zrzuty ekranu, DOM, konsola, sieć) z nieudanych testów przeglądarkowych.
       PLAYWRIGHT_TRACE_DIR: ${{ github.workspace }}/test-results/playwright-traces
+      # Filmy (.webm) ze wszystkich testów przeglądarkowych, także udanych – co dokładnie działo się w przeglądarce.
+      PLAYWRIGHT_VIDEO_DIR: ${{ github.workspace }}/test-results/nagrania
       PYTHONUNBUFFERED: "1"
     steps:
       - name: Pobranie kodu
@@ -82,9 +84,37 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wyniki-testow-python-${{ matrix.python-version }}
-          path: test-results/
+          path: |
+            test-results/*.xml
+            test-results/playwright-traces/
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Zapis nagrań testów przeglądarkowych
+        id: nagrania
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nagrania-testow-python-${{ matrix.python-version }}
+          path: test-results/nagrania/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Lista nagrań w podsumowaniu przebiegu
+        if: ${{ !cancelled() && steps.nagrania.outputs.artifact-url != '' }}
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+          ARTIFACT_URL: ${{ steps.nagrania.outputs.artifact-url }}
+        run: |
+          {
+            echo "### Nagrania testów przeglądarkowych (Python $PYTHON_VERSION)"
+            echo
+            echo "Pobierz wszystkie filmy (.webm, odtwarza je przeglądarka lub VLC): $ARTIFACT_URL"
+            echo
+            echo "Nazwa pliku: \`<test>-<nr strony>-<rola>.webm\` (np. ofiara i atakujący w testach XSS); \`NIEUDANY\` – test się nie powiódł."
+            echo
+            for f in test-results/nagrania/*.webm; do echo "- \`$(basename "$f")\`"; done
+          } >> "$GITHUB_STEP_SUMMARY"
 
   audyt-zaleznosci:
     name: Audyt zależności (pip-audit)

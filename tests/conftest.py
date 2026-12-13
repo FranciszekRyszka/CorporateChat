@@ -109,6 +109,10 @@ REQUIRE_BROWSER_TESTS = os.getenv("REQUIRE_BROWSER_TESTS") == "1"
 # PLAYWRIGHT_TRACE_DIR: katalog na ślady Playwrighta (zrzuty ekranu, DOM, konsola, sieć) z nieudanych testów.
 # Podgląd: `python -m playwright show-trace <plik>.zip` albo https://trace.playwright.dev
 PLAYWRIGHT_TRACE_DIR = os.getenv("PLAYWRIGHT_TRACE_DIR")
+# PLAYWRIGHT_VIDEO_DIR: katalog na filmy (.webm) ze wszystkich testów przeglądarkowych, także udanych –
+# żeby zobaczyć, co test naprawdę robił w przeglądarce. Jeden film na każdą otwartą stronę (np. ofiara i atakujący).
+PLAYWRIGHT_VIDEO_DIR = os.getenv("PLAYWRIGHT_VIDEO_DIR")
+VIDEO_SIZE = {"width": 1280, "height": 720}
 
 
 def _browser_unavailable(reason: str):
@@ -167,14 +171,19 @@ def live_server():
 @pytest.fixture
 def open_page(browser, request):
     """Otwiera stronę czatu; zbiera okna dialogowe i błędy JS, żeby wykryć wykonanie payloadu."""
-    contexts = []
+    opened = []  # (kontekst, strona, rola)
 
-    def _open(base_url: str):
-        context = browser.new_context()
+    def _open(base_url: str, role: str = "strona"):
+        """`role` trafia do nazwy filmu, np. „ofiara” i „atakujacy” w testach XSS."""
+        options = {}
+        if PLAYWRIGHT_VIDEO_DIR:
+            options = {"viewport": VIDEO_SIZE, "record_video_size": VIDEO_SIZE,
+                       "record_video_dir": PLAYWRIGHT_VIDEO_DIR}  # plik dostaje nazwę testu po zamknięciu strony
+        context = browser.new_context(**options)
         if PLAYWRIGHT_TRACE_DIR:
             context.tracing.start(screenshots=True, snapshots=True, sources=True)
-        contexts.append(context)
         page = context.new_page()
+        opened.append((context, page, role))
         page.dialogs = []
         page.on("dialog", lambda d: (page.dialogs.append(d.message), d.dismiss()))
         page.goto(base_url + "/")
@@ -183,10 +192,14 @@ def open_page(browser, request):
     yield _open
     failed = any(getattr(request.node, f"report_{phase}", None) is not None
                  and getattr(request.node, f"report_{phase}").failed for phase in ("setup", "call"))
-    for number, context in enumerate(contexts, start=1):
+    name = re.sub(r"[^\w.-]+", "_", request.node.name).strip("_")
+    for number, (context, page, role) in enumerate(opened, start=1):
         if PLAYWRIGHT_TRACE_DIR:
             # Ślad zapisujemy tylko dla nieudanych testów; dla udanych tylko kończymy nagrywanie.
-            name = re.sub(r"[^\w.-]+", "_", request.node.name)
             path = Path(PLAYWRIGHT_TRACE_DIR) / f"{name}-strona{number}.zip" if failed else None
             context.tracing.stop(path=path)
-        context.close()
+        context.close()  # film jest kompletny dopiero po zamknięciu kontekstu
+        if PLAYWRIGHT_VIDEO_DIR and page.video:
+            suffix = "-NIEUDANY" if failed else ""
+            page.video.save_as(Path(PLAYWRIGHT_VIDEO_DIR) / f"{name}-{number}-{role}{suffix}.webm")
+            page.video.delete()

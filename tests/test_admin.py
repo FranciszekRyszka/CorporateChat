@@ -447,7 +447,7 @@ def test_admin_panel_in_browser(live_server, open_page, panel_sso, idp, monkeypa
     monkeypatch.setattr(main, "_sso_view", slow_sso_view)
     key = new_setup_key()
     as_user("ala")
-    page = open_page(live_server + "/admin")
+    page = open_page(live_server + "/admin", "panel")
     page.wait_for_selector("#adminSetup:not(.hidden)")
     page.fill("#setupKey", key)
     page.fill("#setupUsername", "szef")
@@ -469,7 +469,7 @@ def test_admin_panel_in_browser(live_server, open_page, panel_sso, idp, monkeypa
     page.click("#saveSso")
     page.wait_for_function("() => document.getElementById('ssoResult').textContent.includes('Zapisano')")
 
-    chat = open_page(live_server)
+    chat = open_page(live_server, "czat")
     chat.wait_for_selector("#ssoBtn:not(.hidden)")
     assert chat.text_content("#ssoName") == payload[:40]
     assert chat.evaluate("() => window.__xss") is None and chat.locator("#auth img").count() == 0
@@ -480,7 +480,7 @@ def test_admin_panel_in_browser(live_server, open_page, panel_sso, idp, monkeypa
 def test_admin_setup_requires_password_twice(live_server, open_page):
     """Przy różnych hasłach konto nie powstaje, a jednorazowy klucz instalacyjny nadal działa."""
     key = new_setup_key()
-    page = open_page(live_server + "/admin")
+    page = open_page(live_server + "/admin", "panel")
     page.wait_for_selector("#adminSetup:not(.hidden)")
     page.fill("#setupKey", key)
     page.fill("#setupUsername", "szef")

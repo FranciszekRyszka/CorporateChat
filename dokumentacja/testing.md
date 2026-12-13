@@ -326,11 +326,36 @@ Szczegóły:
 - `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 14 testów przeglądarkowych.
 - Artefakt `wyniki-testow-python-<wersja>` (14 dni): raporty JUnit obu kroków i ślady Playwrighta z nieudanych testów
   (do obejrzenia w https://trace.playwright.dev).
+- Artefakt `nagrania-testow-python-<wersja>` (14 dni): filmy `.webm` ze wszystkich testów przeglądarkowych, także udanych
+  (`PLAYWRIGHT_VIDEO_DIR`). Link do pobrania i lista plików są w podsumowaniu przebiegu (zakładka **Summary**).
 - Bezpieczeństwo potoku: uprawnienia tylko do odczytu (`contents: read`), akcje przypięte do pełnych SHA commitów,
   `persist-credentials: false`, limit czasu zadań, brak sekretów – testy używają własnego testowego dostawcy OIDC i tymczasowych baz.
 - Pamięć podręczna: paczki pip (klucz: `requirements*.txt`) i przeglądarki Playwright (klucz: `requirements-dev.txt`).
 - Nowy push do tej samej gałęzi przerywa poprzednie uruchomienie (`concurrency`).
 - Plik sprawdzony `actionlint` 1.7.12; kroki testowe odtworzone lokalnie z tymi samymi zmiennymi (2026-12-13, macOS).
+
+### Nagrania testów przeglądarkowych
+
+Każda strona otwarta w teście nagrywa osobny film: `<test>-<nr strony>-<rola>.webm`, np.
+`test_xss_sent_live_over_websocket_does_not_execute-1-ofiara.webm` i `…-2-atakujacy.webm`. Film nieudanego testu ma dopisek
+`NIEUDANY`. Filmy mają prędkość prawdziwego testu (zwykle 1–3 s) – najlepiej oglądać je zwolnione (VLC, przeglądarka).
+Lokalnie: `PLAYWRIGHT_VIDEO_DIR=test-results/nagrania python -m pytest -m browser`.
+
+Film pokazuje, co działo się na ekranie; sprawdzenia, których nie widać (np. czy wykonał się JavaScript), opisuje tabela:
+
+| Test (role na nagraniach) | Co widać na filmie | Co dodatkowo sprawdza test |
+|---|---|---|
+| `test_xss_stored_in_history_does_not_execute_for_victim` (ofiara) | Ofiara loguje się i otwiera `#general`, gdzie atakujący wcześniej zapisał 11 payloadów XSS – są wyświetlone jako zwykły tekst | `window.__xss` nieustawione, brak okien dialogowych, brak elementów `script`, `img`, `svg`, `iframe`, `details`, `a`, `input` w czacie, nagłówku i liście pokoi |
+| `test_xss_sent_live_over_websocket_does_not_execute` (ofiara, atakujący) | Atakujący wpisuje payloady w pole wiadomości, ofiara dostaje je na żywo przez WebSocket | To samo na obu ekranach |
+| `test_xss_in_room_description_does_not_execute` (ofiara) | Pokój z payloadem w opisie: opis w nagłówku i podpowiedzi listy pokoi jako tekst | Tekst `#desc` i atrybut `title` są dosłownie równe payloadowi |
+| `test_xss_in_older_history_page_does_not_execute` (ofiara) | 50 wiadomości, kliknięcie „Załaduj starsze” – dochodzą starsze z payloadami | Jak wyżej, dla wiadomości wstawianych przez „Załaduj starsze” |
+| `test_sso_login_in_browser` (czat) | „Zaloguj przez Keycloak”, przekierowanie do testowego dostawcy i z powrotem, wejście do `#general`, wysłanie wiadomości | Zalogowany `jan.kowalski`, adres bez parametrów, wiadomość przeszła przez WebSocket z ciasteczkiem sesji |
+| `test_sso_error_is_shown_in_browser` (czat) | Dostawca zwraca token dla innej aplikacji – czat pokazuje błąd SSO | Komunikat o SSO, kod błędu usunięty z adresu |
+| `test_admin_panel_in_browser` (panel, czat) | Konto administratora z kluczem, lista zalogowanych, konfiguracja SSO z payloadem XSS w nazwie, „Sprawdź połączenie”, „Zapisz”; potem ekran logowania czatu z tą nazwą na przycisku | Odpowiedź serwera spowolniona o 0,5 s (wyścig w formularzu), nazwa jako tekst, `window.__xss` nieustawione, brak `img` |
+| `test_admin_setup_requires_password_twice` (panel) | Różne hasła → komunikat; za krótkie → komunikat serwera; zgodne → panel | Przy różnych hasłach brak konta administratora i klucz nadal w bazie |
+| `test_registration_requires_password_twice` (czat) | „Załóż konto”, podpowiedź z regułami hasła, różne hasła → komunikat, zgodne → czat, wylogowanie | Podpowiedź równa regułom z serwera, brak konta po różnych hasłach, konto po zgodnych, po wylogowaniu tryb logowania |
+| `test_back_to_login_hides_password_confirmation` (czat) | „Załóż konto”, potem „Mam już konto” | Pole powtórzenia ukryte, widoczne „Zaloguj” |
+| `test_registration_shows_server_password_rules` ×4 (czat) | Za krótkie, za słabe, puste, takie jak nick → komunikat pod formularzem | Treść komunikatu z serwera (`services.validate_password`), formularz nadal widoczny |
 
 ## Weryfikacja samych testów
 
@@ -403,3 +428,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-12-13 | macOS 27.2.1 | 259 passed (w tym 13 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Komunikaty o regułach hasła z serwera: 3 nowe przypadki w `test_ui.py`, przypadek za krótkiego hasła w `test_admin_setup_requires_password_twice`. Na kopii ze starą walidacją przeglądarki 2 z 3 nowych przypadków zawodzą |
 | 2026-12-13 | macOS 27.2.1 | 267 passed (w tym 14 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Złożoność hasła: 7 nowych testów w `test_api.py`, przypadek słabego hasła i podpowiedź z regułami w `test_ui.py`; oczekiwane odpowiedzi `/auth/config` i `/admin/api/status` z polem `password_rules` |
 | 2026-12-13 | macOS 27.2.1 | 269 passed (w tym 14 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Klucz instalacyjny: drugie uruchomienie nie unieważnia klucza działającego serwera; `test_restart_replaces_unused_startup_key` zastąpiony przez `test_restart_keeps_earlier_startup_key_valid`, 2 nowe testy |
+| 2026-12-13 | macOS 27.2.1 | 269 passed (w tym 14 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`, z nagrywaniem) | Nagrania testów przeglądarkowych (`PLAYWRIGHT_VIDEO_DIR`): 16 filmów, ok. 2 MB; klatki sprawdzone przez odtworzenie filmów |
