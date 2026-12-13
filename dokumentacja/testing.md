@@ -40,8 +40,8 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | `tests/test_security_owasp.py` | 75 | `security` | Znaleziska z `owasp.md` (A01–A10) |
 | `tests/test_security_xss.py` | 82 | `security`, 4 × `browser` | Cross-Site Scripting (czat i panel administratora) |
 | `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
-| `tests/test_admin.py` | 42 | `security`, 1 × `browser` | Panel administratora |
-| **Razem** | **255** | | |
+| `tests/test_admin.py` | 43 | `security`, 2 × `browser` | Panel administratora |
+| **Razem** | **256** | | |
 
 Znaczniki są zarejestrowane w `pytest.ini`:
 
@@ -295,7 +295,7 @@ więc testy przeglądarkowe sprawdzają też zachowanie ciasteczek `SameSite` pr
 
 Test `wrong-audience` wykrył, że Authlib domyślnie nie sprawdza `aud` (opis w `owasp.md`, „Status naprawy”).
 
-## `test_admin.py` (42 testy) – panel administratora
+## `test_admin.py` (43 testy) – panel administratora
 
 | Grupa | Testy | Co sprawdzają |
 |---|---|---|
@@ -321,7 +321,7 @@ i ręcznie (zakładka **Actions** → **Testy** → **Run workflow**).
 
 Szczegóły:
 
-- `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 9 testów przeglądarkowych.
+- `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 10 testów przeglądarkowych.
 - Artefakt `wyniki-testow-python-<wersja>` (14 dni): raporty JUnit obu kroków i ślady Playwrighta z nieudanych testów
   (do obejrzenia w https://trace.playwright.dev).
 - Bezpieczeństwo potoku: uprawnienia tylko do odczytu (`contents: read`), akcje przypięte do pełnych SHA commitów,
@@ -397,3 +397,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-12-13 | macOS 27.2.1 | 246 passed (bez przeglądarki) + 7 passed (`-m browser`) | Kroki z GitHub Actions uruchomione lokalnie z `REQUIRE_BROWSER_TESTS=1` i `PLAYWRIGHT_TRACE_DIR`; sprawdzone też: brak przeglądarki → błąd zamiast pominięcia, ślad zapisywany tylko dla nieudanego testu |
 | 2026-12-13 | GitHub Actions, Ubuntu 24.04 | Python 3.12.16: 246 + 7 passed; Python 3.15.2: 246 + 7 passed; pip-audit: brak znanych podatności | Pierwszy przebieg CI (commit `56c49b3`, run 49103006798, 1 min 38 s). Testy przeglądarkowe wykonane w Chromium (Chrome Headless Shell 159), żaden nie został pominięty. 1 ostrzeżenie `DeprecationWarning` z `fastapi/telemetry` (moduł `opentelemetry._logs`) – z biblioteki, nie z testów |
 | 2026-12-13 | macOS 27.2.1 | 255 passed (w tym 9 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Powtórzenie hasła przy zakładaniu konta: 2 nowe testy w `test_ui.py`; poprawione liczby w tabeli „Struktura” (`test_databases.py` ma 6 testów) |
+| 2026-12-13 | macOS 27.2.1 | 256 passed (w tym 10 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Powtórzenie hasła przy zakładaniu konta administratora: nowy test `test_admin_setup_requires_password_twice` (różne hasła – brak konta, klucz instalacyjny nadal ważny) |

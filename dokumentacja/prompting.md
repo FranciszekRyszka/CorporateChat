@@ -41,6 +41,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 34 | 2026-12-13, 12:33 | „Chcialbym, zebys przejrzal jeszcze raz interfejs aplikacji. Czy moglbys go przerobic, zeby nie wygladal jakby byl wygenerowany przez sztuczna inteligencje?…” | Nowy wygląd czatu i panelu (motyw korytarza biurowca: lamperia, tabliczki, czcionka Overpass), wersja na telefon; logika bez zmian |
 | 35 | 2026-12-13, 12:45 | „W przypadku tworzenia konta uzytkownika wolalbym, zeby musial podac dwukrotnie haslo” | Pole „Powtórz hasło” przy zakładaniu konta; 2 testy przeglądarkowe |
 | 36 | 2026-12-13, 12:47 | „zrób commit i push” | Commit z powtórzeniem hasła przy zakładaniu konta na `main` i push |
+| 37 | 2026-12-13, 12:50 | „dodaj powtórzenie hasła także w panelu administratora” | Pole „Powtórz hasło” przy zakładaniu konta administratora; test przeglądarkowy |
+| 38 | 2026-12-13, 12:52 | „zrób commit i push” | Commit z powtórzeniem hasła w panelu administratora na `main` i push |
 
 ## Szczegóły
 
@@ -465,7 +467,25 @@ System: macOS.
 
 - Commit „Powtórzenie hasła przy zakładaniu konta” bezpośrednio na `main` (zmiany z promptu 35 i ten wpis), push na GitHub.
 
+### 37. Powtórzenie hasła w panelu administratora (2026-12-13, 12:50)
+
+System: macOS.
+
+- Formularz zakładania konta administratora (`/admin`, klucz instalacyjny) ma pole „Powtórz hasło”, jak zakładanie konta w czacie.
+- Przy różnych hasłach żądanie nie jest wysyłane: komunikat „Hasła nie są takie same – wpisz je ponownie.”, pole powtórzenia
+  wyczyszczone, a jednorazowy klucz instalacyjny nie zostaje zużyty. Logowanie do panelu bez zmian (hasło raz).
+- Testy: `test_admin_panel_in_browser` wypełnia nowe pole; nowy `test_admin_setup_requires_password_twice` – przy różnych
+  hasłach brak konta administratora i klucz nadal w bazie, przy zgodnych konto i wejście do panelu.
+  Wynik: 256 passed, w tym 10 przeglądarkowych.
+
+### 38. Commit i push (2026-12-13, 12:52)
+
+System: macOS.
+
+- Commit „Powtórzenie hasła przy zakładaniu konta administratora” bezpośrednio na `main` (zmiany z promptu 37 i ten wpis),
+  push na GitHub.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–36 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–38 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

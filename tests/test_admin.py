@@ -21,7 +21,7 @@ from conftest import TEST_PASSWORD, as_user, forged_identity, session_cookie
 from database import SessionLocal, users_engine
 from fake_idp import CLIENT_ID, CLIENT_SECRET
 from models import Admin, AdminSession, AdminSetupKey, User
-from security import SecretBox, hash_password
+from security import SecretBox, hash_password, hash_token
 from test_sso import sso_login
 
 pytestmark = pytest.mark.security
@@ -434,6 +434,7 @@ def test_admin_panel_in_browser(live_server, open_page, panel_sso, idp, monkeypa
     page.fill("#setupKey", key)
     page.fill("#setupUsername", "szef")
     page.fill("#setupPassword", ADMIN_PASSWORD)
+    page.fill("#setupPassword2", ADMIN_PASSWORD)
     page.click("#adminSetup button[type=submit]")
     page.wait_for_selector("#panel:not(.hidden)")
     assert page.text_content("#adminName") == "szef"
@@ -455,3 +456,27 @@ def test_admin_panel_in_browser(live_server, open_page, panel_sso, idp, monkeypa
     assert chat.text_content("#ssoName") == payload[:40]
     assert chat.evaluate("() => window.__xss") is None and chat.locator("#auth img").count() == 0
     assert page.evaluate("() => window.__xss") is None
+
+
+@pytest.mark.browser
+def test_admin_setup_requires_password_twice(live_server, open_page):
+    """Przy różnych hasłach konto nie powstaje, a jednorazowy klucz instalacyjny nadal działa."""
+    key = new_setup_key()
+    page = open_page(live_server + "/admin")
+    page.wait_for_selector("#adminSetup:not(.hidden)")
+    page.fill("#setupKey", key)
+    page.fill("#setupUsername", "szef")
+    page.fill("#setupPassword", ADMIN_PASSWORD)
+    page.fill("#setupPassword2", ADMIN_PASSWORD + "x")
+    page.click("#adminSetup button[type=submit]")
+    page.wait_for_function("() => document.getElementById('authError').textContent.includes('nie są takie same')")
+    assert page.input_value("#setupPassword2") == ""
+    with SessionLocal() as db:
+        assert db.query(Admin).count() == 0
+        assert db.query(AdminSetupKey).filter_by(key_hash=hash_token(key)).count() == 1  # klucz nie został zużyty
+
+    page.fill("#setupPassword2", ADMIN_PASSWORD)
+    page.click("#adminSetup button[type=submit]")
+    page.wait_for_selector("#panel:not(.hidden)")
+    assert page.text_content("#adminName") == "szef"
+

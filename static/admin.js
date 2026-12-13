@@ -55,6 +55,7 @@ function setResult(id, text, ok) {
 function showForm(which) {
   $("adminLogin").classList.toggle("hidden", which !== "login");
   $("adminSetup").classList.toggle("hidden", which !== "setup");
+  $("setupPassword2").value = "";
   $("authError").textContent = "";
 }
 
@@ -86,13 +87,21 @@ $("adminLogin").addEventListener("submit", async e => {
 
 $("adminSetup").addEventListener("submit", async e => {
   e.preventDefault();
+  // Hasło wpisane dwa razy chroni przed literówką. Sprawdzamy przed wysłaniem, więc przy różnych hasłach
+  // jednorazowy klucz instalacyjny nie zostaje zużyty.
+  if ($("setupPassword").value !== $("setupPassword2").value) {
+    $("authError").textContent = "Hasła nie są takie same – wpisz je ponownie.";
+    $("setupPassword2").value = "";
+    $("setupPassword2").focus();
+    return;
+  }
   try {
     await api("POST", "/setup", {
       setup_key: $("setupKey").value.trim(),
       username: $("setupUsername").value.trim(),
       password: $("setupPassword").value,
     });
-    $("setupKey").value = ""; $("setupPassword").value = "";
+    $("setupKey").value = ""; $("setupPassword").value = ""; $("setupPassword2").value = "";
     await showPanel();
   } catch (err) { $("authError").textContent = err.message; }
 });
