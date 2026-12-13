@@ -75,3 +75,24 @@ def test_registration_shows_server_password_rules(live_server, open_page, userna
     page.wait_for_function(f"() => document.getElementById('authError').textContent.includes({message!r})")
     assert page.locator("#auth").is_visible()
 
+
+@pytest.mark.browser
+def test_archived_messages_are_read_only_in_chat(live_server, open_page):
+    from test_archive import archive, make_old, post_messages  # te same pomocnicze co w testach archiwum
+
+    ids = post_messages("ala", "general", ["sprzed dwóch miesięcy", "dzisiejsza"])
+    make_old(ids[:1])
+    assert archive() == 1
+
+    page = open_page(live_server, "czat")
+    page.fill("#username", "ala")
+    page.fill("#password", TEST_PASSWORD)
+    page.click("#loginBtn")
+    page.locator("#rooms li", has_text="#general").first.click()
+    page.wait_for_function("() => document.querySelectorAll('#messages .msg.message').length >= 2")
+    archived = page.locator("#messages .msg.message.archived")
+    assert archived.count() == 1 and "sprzed dwóch miesięcy" in archived.text_content()
+    assert archived.locator(".tag").text_content() == "archiwum"
+    assert archived.locator("button.del").count() == 0  # tylko do odczytu
+    assert page.locator("#messages .msg.message:not(.archived) button.del").count() == 1  # własna, bieżąca
+

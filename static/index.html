@@ -24,11 +24,18 @@
         <label for="password2">Powtórz hasło</label>
         <input id="password2" type="password" autocomplete="new-password" maxlength="128">
       </div>
+      <div id="newPasswordGroup" class="field-group hidden">
+        <label for="newPassword">Nowe hasło</label>
+        <input id="newPassword" type="password" autocomplete="new-password" maxlength="128">
+        <label for="newPassword2">Powtórz nowe hasło</label>
+        <input id="newPassword2" type="password" autocomplete="new-password" maxlength="128">
+      </div>
       <p id="passwordHint" class="hint hidden"></p>
       <div class="buttons">
         <button id="loginBtn" type="submit">Zaloguj</button>
         <button id="registerBtn" type="button" class="secondary">Załóż konto</button>
         <button id="createBtn" type="submit" class="hidden">Załóż konto</button>
+        <button id="changeBtn" type="submit" class="hidden">Ustaw hasło i zaloguj</button>
         <button id="backToLoginBtn" type="button" class="secondary hidden">Mam już konto</button>
       </div>
     </form>

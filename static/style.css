@@ -178,6 +178,7 @@ header .actions { margin-left: auto; display: flex; gap: 0.5rem; flex: none; }
             background: none; border: 1px solid transparent; }
 .msg .del:hover { border-color: var(--alarm); background: none; }
 .msg:hover .del, .msg:focus-within .del { visibility: visible; }
+.msg.archived .user .tag { margin-left: 0.4rem; font-weight: 400; vertical-align: 1px; }
 .msg.system .body, .msg.error .body, .msg.room_deleted .body { font-family: var(--mono); font-size: 0.75rem; color: var(--szary); }
 .msg.error .body, .msg.room_deleted .body { color: var(--alarm); }
 #loadOlder { display: block; margin: 0 auto 0.8rem; font-size: 0.82rem; font-weight: 600; background: none;

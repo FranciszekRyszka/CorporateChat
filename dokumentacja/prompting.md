@@ -48,6 +48,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 41 | 2026-12-13, 13:33 | „Chcialbym, zebys zweryfikowal dzialanie panelu admina. Chcialem utworzyc konto admina korzystajac z klucza instalacyjnego, ale otrzymalem komunikat, ze juz wygasl lub jest nieprawidlowy…” | Przyczyna odtworzona: drugie uruchomienie unieważniało klucz działającego serwera; naprawa i testy |
 | 42 | 2026-12-13, 13:50 | „Czy jest mozliwosc, zeby Playwright na Githubie tworzyl krotkie filmy ze swoich testow? Testy teorerycznie przeszly, ale chcialbym wiedziec jak to dokladnie zostalo sprawdzone” | Nagrania `.webm` ze wszystkich testów przeglądarkowych jako artefakt GitHub Actions; tabela „co widać / co sprawdza test” |
 | 43 | 2026-12-13, 13:57 | „Zrob commit i push” | Commit z nagraniami testów przeglądarkowych na `main`, push i sprawdzenie przebiegu w GitHub Actions |
+| 44 | 2026-12-13, 14:31 | „Po dluzszym namysle uwazam, ze admin powinien zamiast przycisku "Wyloguj" dla innych uzytkownikow, posiadac przyciski, ktore pozwola mu zablokowac konto oraz zmienic haslo uzytkownikowi…” | Panel: wszyscy użytkownicy, blokada kont, hasło tymczasowe z wymuszoną zmianą; archiwum `archive.db` (wiadomości > 30 dni, usunięte pokoje) |
+| 45 | 2026-12-13, 15:18 | „zrób commit i push” | Commit z blokadą kont, hasłem tymczasowym i archiwum wiadomości na `main`, push i sprawdzenie przebiegu w GitHub Actions |
 
 ## Szczegóły
 
@@ -562,7 +564,43 @@ System: macOS.
 - Commit „Nagrania testów przeglądarkowych w GitHub Actions” bezpośrednio na `main` (zmiany z promptu 42 i ten wpis),
   push na GitHub i sprawdzenie, czy przebieg zapisał artefakt z filmami.
 
+### 44. Blokada kont, hasło tymczasowe i archiwum wiadomości (2026-12-13, 14:31)
+
+System: macOS.
+
+Prompt: panel z przyciskami „zablokuj konto” i „zmień hasło” zamiast „Wyloguj”, lista wszystkich użytkowników, archiwizacja
+wiadomości starszych niż 30 dni, wiadomości kanałów prywatnych archiwizowane przy usunięciu kanału i niewidoczne.
+Plan zatwierdzony w trybie planowania; decyzje (pytania do użytkownika): wiadomości po 30 dniach **widoczne tylko do odczytu**,
+archiwum w **osobnym `archive.db`**, zmiana hasła = **hasło tymczasowe + wymuszona zmiana**, archiwum **bez przeglądarki w panelu**.
+
+- **Schemat:** tylko nowe tabele (`user_blocks`, `temporary_passwords` w `users.db`, `archived_messages` w nowym `archive.db`,
+  `ARCHIVE_DATABASE_URL`) – istniejące bazy działają bez kasowania danych (sprawdzone na kopiach `users.db` / `messages.db`).
+- **Panel:** sekcja „Użytkownicy” – wszystkie konta (bez `system`) ze stanem (zablokowane, hasło tymczasowe), sesjami i pokojami
+  online; akcje Zablokuj/Odblokuj i Hasło tymczasowe (pokazywane raz), bez akcji na własnym koncie i bez resetu kont SSO;
+  sekcja „Archiwum wiadomości” z liczbą wiadomości według powodu. Usunięty endpoint i przycisk wylogowania.
+- **Blokada:** koniec sesji czatu i panelu, zamknięcie WebSocketów, brak logowania hasłem i przez SSO (`/?sso=blocked`),
+  komunikat tylko po poprawnym haśle, obrona w głąb w `get_session_user` / `get_admin_session_user`.
+- **Hasło tymczasowe:** 16 znaków spełniających reguły, ważne 72 h; logowanie zwraca `password_change_required`, czat pokazuje
+  pola „Nowe hasło” / „Powtórz nowe hasło”; nowe hasło musi spełniać reguły i różnić się od tymczasowego.
+- **Archiwum:** przy starcie i co godzinę (`ARCHIVE_AFTER_DAYS`, domyślnie 30); przenoszenie odporne na awarię między bazami
+  (najpierw zapis w archiwum, potem usunięcie); historia łączy obie bazy po id („Załaduj starsze” bez przerwy), wiadomości
+  z archiwum z etykietą „archiwum”, datą i bez „Usuń”; usunięcie pokoju (prywatnego i publicznego) od razu do archiwum, niewidoczne.
+- **Znalezione w trakcie:** testy tworzyły pusty `archive.db` w katalogu projektu, zanim `conftest.py` dostał tymczasową bazę
+  archiwum – plik usunięty, testy używają już bazy tymczasowej; błąd zasięgu zmiennej `data` w `api()` (`app.js`) wykryty
+  przez testy przeglądarkowe.
+- **Testy:** 298 passed (16 przeglądarkowych): nowy `tests/test_archive.py` (10), 18 nowych testów panelu (w tym przeglądarkowy:
+  blokada rozłącza czat, hasło tymczasowe i ustawienie własnego), test wiadomości z archiwum w czacie; testy wylogowania zastąpione
+  blokadą, testy baz i A06-4 dostosowane do archiwum. `open_page` może akceptować okna potwierdzeń (`accept_dialogs`).
+- Dokumentacja: README, `testing.md`, `naprawa.md`, `owasp.md`.
+
+### 45. Commit i push (2026-12-13, 15:18)
+
+System: macOS.
+
+- Commit „Blokada kont, hasło tymczasowe i archiwum wiadomości” bezpośrednio na `main` (zmiany z promptu 44 i ten wpis),
+  push na GitHub i sprawdzenie przebiegu testów w GitHub Actions.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–43 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–45 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

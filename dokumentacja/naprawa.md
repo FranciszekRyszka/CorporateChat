@@ -43,6 +43,8 @@ wpisać dowolny nick w nagłówek `X-Username` – z tego jednego błędu wynika
 | Wylogowanie | Usuwa sesję z bazy i zamyka WebSockety tej sesji (kod `4401`) | `main.py` (`/auth/logout`, `ConnectionManager.close_session`) |
 | SSO – OpenID Connect | Keycloak, Authentik i inni dostawcy OIDC: Authorization Code + PKCE S256, weryfikacja `id_token` (podpis kluczem z JWKS, `iss`, `aud`, `exp`, `nonce`). Konto rozpoznawane po parze (`iss`, `sub`); zbieżny nick nie przejmuje konta lokalnego (przyrostek `-2`); konto SSO nie ma hasła | `oidc.py`, `services.py` (`login_with_identity`), `main.py` (`/auth/sso/*`) |
 | Limity prób logowania | Patrz warstwa 5 | `main.py` |
+| Blokada konta | Administrator blokuje konto w panelu: koniec wszystkich sesji (czat i panel), zamknięte połączenia WebSocket, brak logowania hasłem i SSO; komunikat o blokadzie dopiero po poprawnym haśle (bez enumeracji); sesja zablokowanego konta jest odrzucana także gdyby przetrwała (obrona w głąb) | `services.py` (`block_user`, `authenticate`, `get_session_user`), `models.py` (`UserBlock`) |
+| Hasło tymczasowe | Administrator nadaje losowe hasło spełniające reguły (bez mylących znaków), ważne 72 h, pokazywane raz i niezapisywane w logach; wszystkie sesje kończą się; przy logowaniu trzeba ustawić własne hasło (`new_password`, te same reguły, inne niż tymczasowe); niedostępne dla kont SSO i własnego konta | `services.py` (`issue_temporary_password`, `authenticate`), `models.py` (`TemporaryPassword`) |
 
 ### 2. Autoryzacja (A01-1, A01-2, A01-3, A01-5)
 
@@ -91,8 +93,9 @@ wpisać dowolny nick w nagłówek `X-Username` – z tego jednego błędu wynika
 
 | Mechanizm | Jak działa | Gdzie |
 |---|---|---|
-| Usuwanie logiczne | `deleted_at`, `deleted_by`: wiadomość znika z czatu, ale zostaje w bazie do audytu; także wiadomości usuniętego pokoju | `services.py`, `models.py` |
-| Spójność dwóch baz | Kolejność zapisów: najpierw pokój, potem jego wiadomości; osierocona wiadomość daje `404` zamiast `500`; przy starcie `hide_orphaned_messages`; `AUTOINCREMENT` – nowy pokój nie dziedziczy historii usuniętego | `services.py`, `models.py` |
+| Usuwanie logiczne | `deleted_at`, `deleted_by`: wiadomość znika z czatu, ale zostaje w bazie do audytu | `services.py`, `models.py` |
+| Archiwum (`archive.db`) | Wiadomości starsze niż 30 dni (`ARCHIVE_AFTER_DAYS`) przenoszone przy starcie i co godzinę – w czacie dalej widoczne tylko do odczytu; usunięcie pokoju (prywatnego i publicznego) od razu przenosi jego wiadomości do archiwum, niewidoczne dla użytkowników. Kopia nicku i nazwy pokoju do audytu, oryginalne id | `services.py` (`archive_messages`, `_move_to_archive`, `get_history`), `models.py` (`ArchivedMessage`) |
+| Spójność baz | Przenoszenie do archiwum: najpierw zapis w `archive.db`, potem usunięcie z `messages.db` – po awarii wiadomość jest w obu miejscach, historia pokazuje ją raz, a kolejna archiwizacja dokańcza; wiadomości bez pokoju trafiają do archiwum; osierocona wiadomość daje `404` zamiast `500`; `AUTOINCREMENT` – nowy pokój nie dostaje id usuniętego | `services.py` |
 | Obsługa wyścigów | `IntegrityError` z równoległego żądania → `rollback()` i `409` zamiast `500`; atomowe zużycie klucza instalacyjnego | `services.py` (`_commit_or_conflict`, `create_admin_account`) |
 | Kontrola schematu bazy | Stara baza bez nowych kolumn – czytelny komunikat przy starcie zamiast błędów SQL (sprawdzane przed `create_all`, więc stara baza nie jest zmieniana) | `database.py` (`_check_schema`) |
 
@@ -142,7 +145,7 @@ wpisać dowolny nick w nagłówek `X-Username` – z tego jednego błędu wynika
 | A06-2 Blokowanie pętli | Naprawione | `run_in_threadpool` | `test_a06_2_async_handlers_do_not_block_event_loop` |
 | A06-3 Wielkość liter w nickach | Naprawione | Indeks na `lower(username)` | `test_a06_3_usernames_differing_only_in_case_conflict` |
 | A06-4 Dwie bazy | Naprawione | Kolejność zapisów, `hide_orphaned_messages` | `test_a06_4_orphaned_message_does_not_crash_server` |
-| A08-1 Trwałe usuwanie | Naprawione | Usuwanie logiczne | `test_a08_1_deleted_message_is_kept_for_audit` |
+| A08-1 Trwałe usuwanie | Naprawione | Usuwanie logiczne, archiwum `archive.db` | `test_a08_1_deleted_message_is_kept_for_audit`, `tests/test_archive.py` |
 | A09-1 Brak logów | Naprawione | Dziennik audytu JSON | `test_a09_1_security_events_are_logged` |
 | A10-1 Wyścig | Naprawione | `_commit_or_conflict` | `test_a10_1_concurrent_registration_does_not_crash` |
 | A10-2 „Duch” online | Naprawione | `disconnect()` w `finally` | `test_a10_2_unexpected_ws_error_leaves_no_ghost_connection` |

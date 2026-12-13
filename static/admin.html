@@ -59,16 +59,29 @@
   <main class="sections">
     <section class="box">
       <div class="box-head">
-        <h2>Zalogowani użytkownicy</h2>
+        <h2>Użytkownicy</h2>
         <button id="refreshUsers" type="button" class="secondary">Odśwież</button>
+      </div>
+      <p class="hint">Zablokowane konto nie zaloguje się ani hasłem, ani przez SSO, a jego sesje kończą się od razu.
+        Hasło tymczasowe zastępuje dotychczasowe – przy logowaniu użytkownik musi ustawić własne.</p>
+      <div id="tempPasswordBox" class="notice hidden" role="status">
+        <p class="hint">Hasło tymczasowe dla <strong id="tempPasswordUser"></strong>. Przekaż je bezpiecznym kanałem –
+          działa <span id="tempPasswordHours"></span> h i <strong>nie będzie pokazane ponownie</strong>.</p>
+        <code id="tempPassword" class="key"></code>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Użytkownik</th><th>Logowanie</th><th>Sesje</th><th>Ostatnie logowanie</th><th>Online w pokojach</th><th><span class="visually-hidden">Akcje</span></th></tr></thead>
+          <thead><tr><th>Użytkownik</th><th>Logowanie</th><th>Konto od</th><th>Sesje</th><th>Online w pokojach</th><th><span class="visually-hidden">Akcje</span></th></tr></thead>
           <tbody id="usersTable"></tbody>
         </table>
       </div>
-      <p id="usersEmpty" class="hint hidden">Nikt nie jest zalogowany.</p>
+      <p id="usersEmpty" class="hint hidden">Nie ma jeszcze żadnych użytkowników.</p>
+    </section>
+
+    <section class="box">
+      <h2>Archiwum wiadomości</h2>
+      <p id="archiveInfo" class="hint"></p>
+      <ul id="archiveStats"></ul>
     </section>
 
     <section class="box">

@@ -126,27 +126,43 @@ async function showPanel() {
   setSsoFormDisabled(true);
   $("localLogin").disabled = true;
   $("panel").classList.remove("hidden");
-  await Promise.all([loadUsers(), loadSso(), loadAdmins()]);
+  await Promise.all([loadUsers(), loadSso(), loadAdmins(), loadArchive()]);
 }
 
-// --- Zalogowani użytkownicy ------------------------------------------------------------------------
+// --- Użytkownicy -----------------------------------------------------------------------------------
+
+function actionButton(label, kind, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = kind;
+  button.textContent = label;
+  button.addEventListener("click", onClick);
+  return button;
+}
 
 async function loadUsers() {
   const users = await api("GET", "/users");
   const rows = users.map(u => {
     const tr = document.createElement("tr");
+    tr.classList.toggle("blocked", u.blocked);
     const name = cell(u.username);
+    if (u.is_me) name.appendChild(badge("ty", ""));
     if (u.admin) name.appendChild(badge("admin", "admin"));
+    if (u.blocked) name.appendChild(badge("zablokowane", "blocked"));
+    if (u.password_change_pending) name.appendChild(badge("hasło tymczasowe", "pending"));
     const method = cell("");
     method.appendChild(badge(u.method === "sso" ? "SSO" : "hasło", u.method === "sso" ? "sso" : ""));
     const actions = document.createElement("td");
-    const revoke = document.createElement("button");
-    revoke.type = "button";
-    revoke.className = "secondary";
-    revoke.textContent = "Wyloguj";
-    revoke.addEventListener("click", () => revokeSessions(u.username));
-    actions.appendChild(revoke);
-    tr.append(name, method, cell(String(u.sessions)), cell(formatTime(u.last_login)),
+    actions.className = "actions";
+    if (!u.is_me) {  // własnego konta nie blokuje się ani nie resetuje z panelu
+      actions.appendChild(u.blocked
+        ? actionButton("Odblokuj", "secondary", () => setBlocked(u.username, false))
+        : actionButton("Zablokuj", "danger", () => setBlocked(u.username, true)));
+      if (u.method !== "sso") {  // hasło konta SSO zmienia się u dostawcy tożsamości
+        actions.appendChild(actionButton("Hasło tymczasowe", "secondary", () => temporaryPassword(u.username)));
+      }
+    }
+    tr.append(name, method, cell(formatTime(u.created_at)), cell(String(u.sessions)),
               cell(u.online_rooms.length ? u.online_rooms.map(r => "#" + r).join(", ") : "–"), actions);
     return tr;
   });
@@ -154,12 +170,46 @@ async function loadUsers() {
   $("usersEmpty").classList.toggle("hidden", users.length > 0);
 }
 
-async function revokeSessions(username) {
-  if (!confirm(`Wylogować ${username} ze wszystkich urządzeń?`)) return;
+async function setBlocked(username, blocked) {
+  const question = blocked
+    ? `Zablokować konto ${username}? Zostanie wylogowane ze wszystkich urządzeń i nie zaloguje się, dopóki go nie odblokujesz.`
+    : `Odblokować konto ${username}?`;
+  if (!confirm(question)) return;
   try {
-    await api("DELETE", `/users/${encodeURIComponent(username)}/sessions`);
+    await api(blocked ? "POST" : "DELETE", `/users/${encodeURIComponent(username)}/block`);
     await loadUsers();
   } catch (err) { alert(err.message); }
+}
+
+async function temporaryPassword(username) {
+  if (!confirm(`Nadać ${username} hasło tymczasowe? Dotychczasowe hasło przestanie działać, a konto zostanie wylogowane.`)) return;
+  try {
+    const r = await api("POST", `/users/${encodeURIComponent(username)}/temporary-password`);
+    $("tempPasswordUser").textContent = r.username;
+    $("tempPassword").textContent = r.temporary_password;
+    $("tempPasswordHours").textContent = r.valid_hours;
+    $("tempPasswordBox").classList.remove("hidden");
+    await loadUsers();
+  } catch (err) { alert(err.message); }
+}
+
+// --- Archiwum wiadomości ---------------------------------------------------------------------------
+
+const ARCHIVE_REASONS = {
+  "wiek": "starsze niż próg – w czacie widoczne tylko do odczytu",
+  "usunięty pokój": "z usuniętych pokoi – niewidoczne dla użytkowników",
+};
+
+async function loadArchive() {
+  const archive = await api("GET", "/archive");
+  $("archiveInfo").textContent = `Wiadomości starsze niż ${archive.after_days} dni i wiadomości usuniętych pokoi ` +
+    `trafiają do pliku archive.db (przy starcie serwera i co godzinę). Treść czyta się bezpośrednio z tej bazy. ` +
+    `W archiwum: ${archive.total}.`;
+  $("archiveStats").replaceChildren(...Object.entries(archive.by_reason).map(([reason, count]) => {
+    const li = document.createElement("li");
+    li.textContent = `${count} – ${ARCHIVE_REASONS[reason] || reason}`;
+    return li;
+  }));
 }
 
 $("refreshUsers").addEventListener("click", () => loadUsers().catch(err => alert(err.message)));

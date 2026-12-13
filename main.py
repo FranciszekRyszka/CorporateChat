@@ -7,6 +7,7 @@ Następnie otwórz http://127.0.0.1:8000 w przeglądarce.
 
 Identyfikatory znalezisk w komentarzach (np. A07-1) odnoszą się do dokumentacja/owasp.md.
 """
+import asyncio
 import ipaddress
 import logging
 import os
@@ -33,8 +34,8 @@ import oidc
 import services
 from database import SessionLocal, create_all, get_db
 from models import Room, User
-from schemas import (AdminSetup, Credentials, LoginSettingsIn, MemberAdd, MemberOut, MessageCreate, MessageOut,
-                     RoomCreate, RoomOut, SsoConfigIn, UserOut)
+from schemas import (AdminSetup, Credentials, LoginCredentials, LoginSettingsIn, MemberAdd, MemberOut, MessageCreate,
+                     MessageOut, RoomCreate, RoomOut, SsoConfigIn, UserOut)
 from security import RateLimiter, SecretBox, audit, hash_token, load_secret_key
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -193,13 +194,13 @@ class ConnectionManager:
         for ws in sockets:
             await close_quietly(ws, 4410, "Pokój został usunięty")
 
-    async def close_session(self, session: str) -> None:
+    async def close_session(self, session: str, reason: str = "Wylogowano") -> None:
         with self._lock:
             matching = [(room, ws) for room, conns in self.active.items() for ws, conn in conns.items()
                         if conn.session == session]
         for room, ws in matching:
             self.disconnect(room, ws)
-            await close_quietly(ws, 4401, "Wylogowano")
+            await close_quietly(ws, 4401, reason)
 
 
 async def close_quietly(ws: WebSocket, code: int, reason: str = "") -> None:
@@ -343,7 +344,31 @@ def _init_database() -> str | None:
         login_settings.panel_value = services.load_local_login(db)
         if not login_settings.local_login and not sso.enabled:
             logger.warning("Logowanie hasłem jest wyłączone, a SSO nie jest skonfigurowane – do czatu nikt się nie zaloguje")
-        return services.issue_startup_setup_key(db)
+        setup_key = services.issue_startup_setup_key(db)
+    _archive_messages()  # przy starcie, potem co ARCHIVE_INTERVAL_SECONDS (archive_periodically)
+    return setup_key
+
+
+ARCHIVE_INTERVAL_SECONDS = 3600
+
+
+def _archive_messages() -> int:
+    with SessionLocal() as db:
+        moved = services.archive_messages(db)
+    if moved:
+        logger.info("Zarchiwizowano %d wiadomości (starsze niż %d dni lub z usuniętych pokoi)",
+                    moved, services.ARCHIVE_AFTER.days)
+    return moved
+
+
+async def archive_periodically() -> None:
+    """Archiwizacja w tle; błąd jest logowany i nie zatrzymuje serwera – kolejna próba za godzinę."""
+    while True:
+        await asyncio.sleep(ARCHIVE_INTERVAL_SECONDS)
+        try:
+            await run_in_threadpool(_archive_messages)
+        except Exception as exc:
+            logger.error("Archiwizacja wiadomości nie powiodła się: %r", exc)
 
 
 def announce_setup_key(key: str, reason: str) -> None:
@@ -366,7 +391,15 @@ async def lifespan(app: FastAPI):
     setup_key = await run_in_threadpool(_init_database)
     if setup_key:
         announce_setup_key(setup_key, "brak konta administratora")
-    yield
+    archiver = asyncio.create_task(archive_periodically())
+    try:
+        yield
+    finally:
+        archiver.cancel()
+        try:
+            await archiver
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -477,7 +510,8 @@ async def domain_error_handler(request: Request, exc: services.DomainError):
         audit("rate_limited" if exc.status_code == 429 else "access_denied",
               user=getattr(request.state, "user", None), ip=client_ip(request), method=request.method,
               path=request.url.path, status=exc.status_code, reason=str(exc), level=logging.WARNING)
-    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+    # Niektóre błędy niosą dodatkowe pole dla interfejsu, np. password_change_required przy haśle tymczasowym.
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc), **getattr(exc, "extra", {})})
 
 
 @app.exception_handler(Exception)
@@ -522,19 +556,22 @@ def register_user(body: Credentials, request: Request, response: Response, db: S
 
 
 @app.post("/auth/login", response_model=UserOut)
-def login(body: Credentials, request: Request, response: Response, db: Session = Depends(get_db)):
+def login(body: LoginCredentials, request: Request, response: Response, db: Session = Depends(get_db)):
     require_local_login()
     ip = client_ip(request)
     if not login_limiter.allow(f"ip:{ip}"):
         raise services.TooManyRequests("Za dużo prób logowania – spróbuj za kilka minut")
     try:
-        user = services.authenticate(db, body.username, body.password)
+        user = services.authenticate(db, body.username, body.password, body.new_password)
     except services.Unauthorized:
         audit("login_failed", user=body.username[:64], ip=ip, level=logging.WARNING)
         raise
+    except services.AccountBlocked:
+        audit("login_blocked", user=body.username[:64], ip=ip, level=logging.WARNING)
+        raise
     services.delete_session(db, request.cookies.get(SESSION_COOKIE))  # poprzednia sesja z tej przeglądarki
     set_session_cookie(response, request, services.create_session(db, user.id))
-    audit("login", user=user.username, ip=ip)
+    audit("login", user=user.username, ip=ip, password_changed=body.new_password is not None or None)
     return user_to_out(user)
 
 
@@ -554,10 +591,10 @@ def require_sso() -> None:
         raise services.NotFound("Logowanie SSO nie jest skonfigurowane")
 
 
-def sso_failed(request: Request, reason: str) -> RedirectResponse:
+def sso_failed(request: Request, reason: str, code: str = "error") -> RedirectResponse:
     """Powrót na stronę logowania. Szczegóły tylko w logu – adres zawiera stały kod, nie tekst od dostawcy."""
     audit("sso_failed", ip=client_ip(request), reason=reason[:200], level=logging.WARNING)
-    return RedirectResponse("/?sso=error", status_code=303)
+    return RedirectResponse(f"/?sso={code}", status_code=303)
 
 
 def _sso_session(issuer: str | None, subject: str | None, preferred_username: str | None) -> tuple[str, str]:
@@ -594,6 +631,8 @@ async def sso_callback(request: Request):
         username, session_token = await run_in_threadpool(
             _sso_session, claims.get("iss"), claims.get("sub"), claims.get(settings.username_claim)
         )
+    except services.AccountBlocked as exc:
+        return sso_failed(request, str(exc), code="blocked")
     except services.DomainError as exc:
         return sso_failed(request, str(exc))
     response = RedirectResponse("/", status_code=303)
@@ -784,37 +823,70 @@ def admin_me(admin: CurrentUser = Depends(current_admin)):
 
 
 @admin_api.get("/users")
-def admin_logged_in_users(admin: CurrentUser = Depends(current_admin), db: Session = Depends(get_db)):
-    """Zalogowani użytkownicy (ważna sesja czatu) i pokoje, w których są teraz połączeni."""
+def admin_users(admin: CurrentUser = Depends(current_admin), db: Session = Depends(get_db)):
+    """Wszyscy użytkownicy (także niezalogowani) ze stanem konta i pokojami, w których są teraz połączeni."""
     online = manager.online_rooms()
     return [
         {
             "username": u.username,
             "method": u.method,
             "admin": u.admin,
+            "blocked": u.blocked,
+            "password_change_pending": u.password_change_pending,
             "sessions": u.sessions,
-            "last_login": u.last_login.isoformat(),
-            "expires_at": u.expires_at.isoformat(),
+            "created_at": u.created_at.isoformat(),
             "online_rooms": online.get(u.username, []),
+            "is_me": u.username == admin.username,
         }
-        for u in services.list_logged_in_users(db)
+        for u in services.list_users(db)
     ]
 
 
-def _revoke_sessions(username: str) -> tuple[str, list[str]]:
+def _block_user(admin_id: int, username: str) -> tuple[str, list[str]]:
     with SessionLocal() as db:
-        return services.revoke_user_sessions(db, username)
+        return services.block_user(db, admin_id, username)
 
 
-@admin_api.delete("/users/{username}/sessions", status_code=204)
-async def admin_revoke_sessions(username: str, request: Request, admin: CurrentUser = Depends(current_admin)):
-    """Wylogowuje użytkownika ze wszystkich urządzeń i zamyka jego połączenia WebSocket."""
-    revoked_user, token_hashes = await run_in_threadpool(_revoke_sessions, username)
+def _issue_temporary_password(admin_id: int, username: str) -> tuple[str, str, list[str]]:
+    with SessionLocal() as db:
+        return services.issue_temporary_password(db, admin_id, username)
+
+
+@admin_api.post("/users/{username}/block", status_code=204)
+async def admin_block_user(username: str, request: Request, admin: CurrentUser = Depends(current_admin)):
+    """Blokuje konto: koniec wszystkich sesji (czat i panel), zamknięte połączenia WebSocket, brak logowania."""
+    blocked_user, token_hashes = await run_in_threadpool(_block_user, admin.id, username)
     for token_hash in token_hashes:
-        await manager.close_session(token_hash)
-    audit("admin_revoked_sessions", user=admin.username, ip=client_ip(request), target=revoked_user,
-          sessions=len(token_hashes))
+        await manager.close_session(token_hash, reason="Konto zostało zablokowane")
+    audit("admin_blocked_user", user=admin.username, ip=client_ip(request), target=blocked_user,
+          sessions=len(token_hashes), level=logging.WARNING)
     return Response(status_code=204)
+
+
+@admin_api.delete("/users/{username}/block", status_code=204)
+def admin_unblock_user(username: str, request: Request, admin: CurrentUser = Depends(current_admin),
+                       db: Session = Depends(get_db)):
+    unblocked_user = services.unblock_user(db, admin.id, username)
+    audit("admin_unblocked_user", user=admin.username, ip=client_ip(request), target=unblocked_user)
+    return Response(status_code=204)
+
+
+@admin_api.post("/users/{username}/temporary-password", status_code=201)
+async def admin_temporary_password(username: str, request: Request, admin: CurrentUser = Depends(current_admin)):
+    """Hasło tymczasowe – pokazywane raz; użytkownik musi je zmienić przy logowaniu. Kończy wszystkie jego sesje."""
+    target, password, token_hashes = await run_in_threadpool(_issue_temporary_password, admin.id, username)
+    for token_hash in token_hashes:
+        await manager.close_session(token_hash, reason="Administrator zmienił hasło")
+    audit("admin_temporary_password", user=admin.username, ip=client_ip(request), target=target,
+          sessions=len(token_hashes), level=logging.WARNING)  # samego hasła nie logujemy
+    return {"username": target, "temporary_password": password,
+            "valid_hours": int(services.TEMPORARY_PASSWORD_TTL.total_seconds() // 3600)}
+
+
+@admin_api.get("/archive")
+def admin_archive(admin: CurrentUser = Depends(current_admin), db: Session = Depends(get_db)):
+    """Ile wiadomości jest w archiwum – bez treści (archiwum czyta się bezpośrednio z archive.db)."""
+    return services.archive_stats(db)
 
 
 @admin_api.get("/admins")

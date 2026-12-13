@@ -15,12 +15,13 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import oidc
-from models import (Admin, AdminSession, AdminSetupKey, AppSetting, AuthSession, Message, Room, RoomMember, User,
+from models import (ARCHIVE_REASON_AGE, ARCHIVE_REASON_ROOM_DELETED, Admin, AdminSession, AdminSetupKey, AppSetting,
+                    ArchivedMessage, AuthSession, Message, Room, RoomMember, TemporaryPassword, User, UserBlock,
                     UserIdentity, utcnow)
 from security import SecretBox, hash_password, hash_token, new_session_token, password_needs_rehash, verify_password
 
@@ -54,6 +55,10 @@ SESSION_TTL = timedelta(hours=int(os.getenv("SESSION_TTL_HOURS", "12")))
 ADMIN_SESSION_IDLE = timedelta(minutes=int(os.getenv("ADMIN_SESSION_MINUTES", "15")))
 ADMIN_SESSION_MAX = timedelta(hours=4)
 SETUP_KEY_TTL = timedelta(hours=24)
+TEMPORARY_PASSWORD_TTL = timedelta(hours=72)
+# Wiadomości starsze niż ARCHIVE_AFTER trafiają do archive.db; w czacie zostają widoczne tylko do odczytu.
+ARCHIVE_AFTER = timedelta(days=int(os.getenv("ARCHIVE_AFTER_DAYS", "30")))
+ARCHIVE_BATCH = 500
 
 logger = logging.getLogger("corporatechat")
 
@@ -90,6 +95,16 @@ class Conflict(DomainError):
 
 class TooManyRequests(DomainError):
     status_code = 429
+
+
+class AccountBlocked(Forbidden):
+    """Konto zablokowane przez administratora. Zgłaszane dopiero po poprawnym haśle – nie zdradza, kto jest zablokowany."""
+
+
+class PasswordChangeRequired(Forbidden):
+    """Hasło jest tymczasowe (ustawione przez administratora) – logowanie wymaga podania nowego hasła."""
+
+    extra = {"password_change_required": True}
 
 
 # --- Pomocnicze ----------------------------------------------------------------------------------
@@ -224,19 +239,6 @@ def seed(db: Session) -> None:
     db.execute(delete(AdminSession).where(AdminSession.expires_at <= utcnow()))
     db.execute(delete(AdminSetupKey).where(AdminSetupKey.expires_at <= utcnow()))
     db.commit()
-    hide_orphaned_messages(db)
-
-
-def hide_orphaned_messages(db: Session) -> int:
-    """Ukrywa wiadomości, których pokój już nie istnieje (np. po awarii między zapisami do dwóch baz, A06-4)."""
-    room_ids = list(db.scalars(select(Room.id)))
-    result = db.execute(
-        update(Message)
-        .where(Message.deleted_at.is_(None), Message.room_id.not_in(room_ids))
-        .values(deleted_at=utcnow())
-    )
-    db.commit()
-    return result.rowcount
 
 
 # --- Konta i sesje (A07-1) -----------------------------------------------------------------------
@@ -252,14 +254,33 @@ def register_user(db: Session, username: str | None, password: str | None) -> Us
     return user
 
 
-def authenticate(db: Session, username: str | None, password: str | None) -> User:
-    """Ten sam komunikat i podobny czas odpowiedzi dla złego nicku i złego hasła – bez enumeracji kont."""
+def authenticate(db: Session, username: str | None, password: str | None, new_password: str | None = None) -> User:
+    """Ten sam komunikat i podobny czas odpowiedzi dla złego nicku i złego hasła – bez enumeracji kont.
+
+    Blokada konta i hasło tymczasowe są sprawdzane dopiero po poprawnym haśle. Przy haśle tymczasowym logowanie
+    wymaga `new_password` – staje się ono hasłem użytkownika, a hasło tymczasowe przestaje działać.
+    """
     try:
         user = _find_user(db, normalize_username(username))
     except ValidationError:
         user = None
     if not verify_password(user.password_hash if user else None, password or ""):
         raise Unauthorized("Nieprawidłowy nick lub hasło")
+    if is_blocked(db, user.id):
+        raise AccountBlocked("Konto jest zablokowane – skontaktuj się z administratorem")
+    temporary = db.get(TemporaryPassword, user.id)
+    if temporary is not None:
+        if as_utc(temporary.expires_at) <= utcnow():
+            raise Unauthorized("Hasło tymczasowe wygasło – poproś administratora o nowe")
+        if new_password is None:
+            raise PasswordChangeRequired("Hasło ustawione przez administratora jest tymczasowe – ustaw własne hasło")
+        new_password = validate_password(new_password, user.username)
+        if new_password == password:
+            raise ValidationError("Nowe hasło musi być inne niż hasło tymczasowe")
+        user.password_hash = hash_password(new_password)
+        db.delete(temporary)
+        db.commit()
+        return user
     if password_needs_rehash(user.password_hash):
         # Hash ze starszymi parametrami przeliczamy teraz, póki znamy hasło – w bazie nie zostają słabe hashe.
         user.password_hash = hash_password(password)
@@ -284,6 +305,8 @@ def get_session_user(db: Session, token: str | None) -> User | None:
     if as_utc(session.expires_at) <= utcnow():
         db.delete(session)
         db.commit()
+        return None
+    if is_blocked(db, session.user_id):  # obrona w głąb: blokada usuwa sesje, ale tu też jej pilnujemy
         return None
     return session.user
 
@@ -326,6 +349,8 @@ def login_with_identity(db: Session, issuer: str, subject: str, preferred_userna
         raise Unauthorized("Dostawca tożsamości nie podał identyfikatora użytkownika")
     identity = db.scalar(select(UserIdentity).where(UserIdentity.issuer == issuer, UserIdentity.subject == subject))
     if identity is not None:
+        if is_blocked(db, identity.user_id):
+            raise AccountBlocked("Konto jest zablokowane – skontaktuj się z administratorem")
         return identity.user
     user = User(username=_free_username(db, _username_from_claim(preferred_username)), password_hash=None)
     db.add_all([user, UserIdentity(user=user, issuer=issuer, subject=subject)])
@@ -403,6 +428,9 @@ def authenticate_admin(db: Session, username: str | None, password: str | None) 
         user = authenticate(db, username, password)
     except Unauthorized:
         raise Unauthorized("Nieprawidłowy nick, hasło lub brak uprawnień administratora") from None
+    except PasswordChangeRequired:
+        raise PasswordChangeRequired("Hasło jest tymczasowe – ustaw własne przy logowaniu do czatu, "
+                                     "a potem zaloguj się do panelu") from None
     if not is_admin(db, user.id):
         raise Unauthorized("Nieprawidłowy nick, hasło lub brak uprawnień administratora")
     return user
@@ -423,7 +451,7 @@ def get_admin_session_user(db: Session, token: str | None) -> User | None:
     if session is None:
         return None
     now = utcnow()
-    if as_utc(session.expires_at) <= now or not is_admin(db, session.user_id):
+    if as_utc(session.expires_at) <= now or not is_admin(db, session.user_id) or is_blocked(db, session.user_id):
         db.delete(session)
         db.commit()
         return None
@@ -439,30 +467,31 @@ def delete_admin_session(db: Session, token: str | None) -> None:
 
 
 @dataclass(frozen=True)
-class LoggedInUser:
+class UserSummary:
     username: str
     method: str  # "sso" albo "hasło"
-    sessions: int
-    last_login: datetime
-    expires_at: datetime
     admin: bool
+    blocked: bool
+    password_change_pending: bool  # administrator nadał hasło tymczasowe, użytkownik jeszcze go nie zmienił
+    sessions: int  # ważne sesje czatu
+    created_at: datetime
 
 
-def list_logged_in_users(db: Session) -> list[LoggedInUser]:
-    """Użytkownicy z ważną sesją czatu, od ostatnio zalogowanego."""
-    rows = db.execute(
-        select(User, func.count(AuthSession.id), func.max(AuthSession.created_at), func.max(AuthSession.expires_at))
-        .join(AuthSession, AuthSession.user_id == User.id)
-        .where(AuthSession.expires_at > utcnow())
-        .group_by(User.id)
-        .order_by(func.max(AuthSession.created_at).desc())
-    ).all()
+def list_users(db: Session) -> list[UserSummary]:
+    """Wszyscy użytkownicy poza kontem technicznym `system`, alfabetycznie."""
+    sessions = dict(db.execute(
+        select(AuthSession.user_id, func.count(AuthSession.id))
+        .where(AuthSession.expires_at > utcnow()).group_by(AuthSession.user_id)
+    ).all())
     sso_users = set(db.scalars(select(UserIdentity.user_id)))
     admins = set(db.scalars(select(Admin.user_id)))
+    blocked = set(db.scalars(select(UserBlock.user_id)))
+    temporary = set(db.scalars(select(TemporaryPassword.user_id)))
+    users = db.scalars(select(User).where(User.username != SYSTEM_USER).order_by(func.lower(User.username)))
     return [
-        LoggedInUser(user.username, "sso" if user.id in sso_users else "hasło", count, as_utc(last), as_utc(expires),
-                     user.id in admins)
-        for user, count, last, expires in rows
+        UserSummary(user.username, "sso" if user.id in sso_users else "hasło", user.id in admins, user.id in blocked,
+                    user.id in temporary, sessions.get(user.id, 0), as_utc(user.created_at))
+        for user in users
     ]
 
 
@@ -470,15 +499,81 @@ def list_admins(db: Session) -> list[tuple[User, datetime]]:
     return [(admin.user, as_utc(admin.created_at)) for admin in db.scalars(select(Admin).order_by(Admin.created_at))]
 
 
-def revoke_user_sessions(db: Session, username: str | None) -> tuple[str, list[str]]:
-    """Wylogowuje użytkownika ze wszystkich urządzeń. Zwraca nick i skróty unieważnionych tokenów (do zamknięcia WebSocketów)."""
+def is_blocked(db: Session, user_id: int) -> bool:
+    return db.get(UserBlock, user_id) is not None
+
+
+def _managed_user(db: Session, admin_id: int, username: str | None, own_account_error: str) -> User:
+    """Użytkownik, którym administrator zarządza z panelu. Konto `system` odrzuca już normalize_username."""
     user = _find_user(db, normalize_username(username))
     if user is None:
         raise NotFound("Użytkownik nie istnieje")
-    hashes = list(db.scalars(select(AuthSession.token_hash).where(AuthSession.user_id == user.id)))
-    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
-    db.commit()
+    if user.id == admin_id:
+        raise Forbidden(own_account_error)
+    return user
+
+
+def _end_all_sessions(db: Session, user_id: int) -> list[str]:
+    """Usuwa sesje czatu i panelu użytkownika (bez commit). Zwraca skróty tokenów czatu – do zamknięcia WebSocketów."""
+    hashes = list(db.scalars(select(AuthSession.token_hash).where(AuthSession.user_id == user_id)))
+    db.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
+    db.execute(delete(AdminSession).where(AdminSession.user_id == user_id))
+    return hashes
+
+
+def block_user(db: Session, admin_id: int, username: str | None) -> tuple[str, list[str]]:
+    """Blokuje konto i kończy wszystkie jego sesje. Zwraca nick i skróty tokenów sesji czatu."""
+    user = _managed_user(db, admin_id, username, "Nie możesz zablokować własnego konta")
+    if not is_blocked(db, user.id):
+        db.add(UserBlock(user_id=user.id, blocked_by=admin_id))
+    hashes = _end_all_sessions(db, user.id)
+    try:
+        db.commit()
+    except IntegrityError:  # równoległa blokada tego samego konta – efekt jest ten sam
+        db.rollback()
     return user.username, hashes
+
+
+def unblock_user(db: Session, admin_id: int, username: str | None) -> str:
+    user = _managed_user(db, admin_id, username, "Nie możesz odblokować własnego konta")
+    db.execute(delete(UserBlock).where(UserBlock.user_id == user.id))
+    db.commit()
+    return user.username
+
+
+# Hasło tymczasowe: bez znaków łatwych do pomylenia przy przepisywaniu (I/l/1, O/0).
+_TEMPORARY_PASSWORD_ALPHABETS = ("ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnpqrstuvwxyz", "23456789", "!#%*+-=?@_")
+
+
+def _generate_temporary_password(length: int = 16) -> str:
+    """Losowe hasło spełniające reguły złożoności: po MIN_PER_CHARACTER_KIND znaków z każdego rodzaju."""
+    chars = [secrets.choice(alphabet) for alphabet in _TEMPORARY_PASSWORD_ALPHABETS
+             for _ in range(MIN_PER_CHARACTER_KIND)]
+    every = "".join(_TEMPORARY_PASSWORD_ALPHABETS)
+    chars += [secrets.choice(every) for _ in range(length - len(chars))]
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
+
+
+def issue_temporary_password(db: Session, admin_id: int, username: str | None) -> tuple[str, str, list[str]]:
+    """Nadaje hasło tymczasowe (ważne TEMPORARY_PASSWORD_TTL) i kończy wszystkie sesje użytkownika.
+
+    Zwraca nick, hasło (pokazywane administratorowi raz, w bazie tylko hash) i skróty tokenów sesji czatu.
+    """
+    user = _managed_user(db, admin_id, username, "Własne hasło zmienia się przy logowaniu, nie w panelu")
+    if db.scalar(select(UserIdentity.id).where(UserIdentity.user_id == user.id)) is not None:
+        raise Conflict("Konto logowane przez SSO – hasło zmienia się u dostawcy tożsamości")
+    password = validate_password(_generate_temporary_password(), user.username)
+    user.password_hash = hash_password(password)
+    expires_at = utcnow() + TEMPORARY_PASSWORD_TTL
+    temporary = db.get(TemporaryPassword, user.id)
+    if temporary is None:
+        db.add(TemporaryPassword(user_id=user.id, created_by=admin_id, expires_at=expires_at))
+    else:
+        temporary.created_at, temporary.created_by, temporary.expires_at = utcnow(), admin_id, expires_at
+    hashes = _end_all_sessions(db, user.id)
+    db.commit()
+    return user.username, password, hashes
 
 
 # --- Ustawienia z panelu administratora ------------------------------------------------------------
@@ -586,16 +681,12 @@ def delete_room(db: Session, user_id: int, room_name: str) -> str:
         raise Forbidden("Pokoju domyślnego nie można usunąć")
     _require_owner(room, user_id, "Tylko właściciel może usunąć pokój")
     name, room_id = room.name, room.id
-    # Najpierw pokój, potem jego wiadomości (osobna baza, osobna transakcja). Gdyby drugi zapis się nie udał,
-    # zostaną wiadomości bez pokoju: nie są nigdzie widoczne, a hide_orphaned_messages ukryje je przy starcie.
+    # Najpierw pokój, potem archiwizacja jego wiadomości (osobne bazy, osobne transakcje). Gdyby archiwizacja się
+    # nie udała, zostaną wiadomości bez pokoju: nie są nigdzie widoczne, a archive_messages przeniesie je później.
     db.delete(room)
     db.commit()
-    db.execute(
-        update(Message)
-        .where(Message.room_id == room_id, Message.deleted_at.is_(None))
-        .values(deleted_at=utcnow(), deleted_by=user_id)
-    )
-    db.commit()
+    while batch := list(db.scalars(select(Message).where(Message.room_id == room_id).limit(ARCHIVE_BATCH))):
+        _move_to_archive(db, batch, ARCHIVE_REASON_ROOM_DELETED, {room_id: name}, deleted_by=user_id)
     return name
 
 
@@ -639,15 +730,30 @@ def add_member(db: Session, user_id: int, room_name: str, username: str | None) 
 def get_history(
     db: Session, user_id: int, room_name: str, limit: int = DEFAULT_HISTORY, before_id: int | None = None
 ) -> list[Message]:
-    """Ostatnie `limit` widocznych wiadomości (opcjonalnie starszych niż `before_id`), od najstarszej."""
+    """Ostatnie `limit` widocznych wiadomości (opcjonalnie starszych niż `before_id`), od najstarszej.
+
+    Łączy bieżące wiadomości z zarchiwizowanymi z powodu wieku (tylko do odczytu). Archiwizacja zachowuje id,
+    więc obie bazy dają jedną ciągłą historię, także przy „Załaduj starsze”.
+    """
     room = _get_room(db, room_name)
     _require_member(db, room, user_id)
-    query = select(Message).where(Message.room_id == room.id, Message.deleted_at.is_(None))
+    current = select(Message).where(Message.room_id == room.id, Message.deleted_at.is_(None))
+    archived = select(ArchivedMessage).where(ArchivedMessage.room_id == room.id, ArchivedMessage.deleted_at.is_(None),
+                                             ArchivedMessage.reason == ARCHIVE_REASON_AGE)
     if before_id is not None:
-        query = query.where(Message.id < before_id)
-    messages = list(db.scalars(query.order_by(Message.id.desc()).limit(limit)))
-    messages.reverse()
-    return messages
+        current = current.where(Message.id < before_id)
+        archived = archived.where(ArchivedMessage.id < before_id)
+    candidates = [*db.scalars(current.order_by(Message.id.desc()).limit(limit)),
+                  *db.scalars(archived.order_by(ArchivedMessage.id.desc()).limit(limit))]
+    # sorted jest stabilne: przy tym samym id (awaria w trakcie przenoszenia) wygrywa wiadomość z bieżącej bazy.
+    newest, seen = [], set()
+    for message in sorted(candidates, key=lambda m: m.id, reverse=True):
+        if message.id not in seen:
+            seen.add(message.id)
+            newest.append(message)
+    newest = newest[:limit]
+    newest.reverse()
+    return newest
 
 
 def post_message(db: Session, user_id: int, room_name: str, text: str | None) -> Message:
@@ -682,12 +788,78 @@ def delete_message(db: Session, user_id: int, message_id: int) -> str:
     return room.name
 
 
-def message_to_dict(message: Message) -> dict:
+def message_to_dict(message: Message | ArchivedMessage) -> dict:
+    if isinstance(message, ArchivedMessage):  # tylko do odczytu; nick i pokój z kopii zapisanej przy archiwizacji
+        room, user, archived = message.room_name, message.username, True
+    else:
+        room, user, archived = message.room.name, message.user.username if message.user else None, False
     return {
         "type": "message",
         "id": message.id,
-        "room": message.room.name,
-        "user": message.user.username if message.user else "[usunięty]",
+        "room": room,
+        "user": user or "[usunięty]",
         "text": message.text,
         "ts": iso(message.created_at),
+        "archived": archived,
     }
+
+
+# --- Archiwum ------------------------------------------------------------------------------------
+
+def _move_to_archive(db: Session, messages: list[Message], reason: str, room_names: dict[int, str],
+                     deleted_by: int | None = None) -> None:
+    """Przenosi wiadomości do archive.db: najpierw zapis w archiwum, potem usunięcie z bazy wiadomości.
+
+    To dwie bazy bez wspólnej transakcji, więc kolejność gwarantuje, że wiadomość nie zginie: po awarii między
+    krokami jest w obu miejscach, historia pokazuje ją raz, a kolejne przeniesienie pominie zapis i dokończy usuwanie.
+    `deleted_by` (usunięcie pokoju) oznacza nieusunięte dotąd wiadomości jako usunięte przez tę osobę.
+    """
+    ids = [message.id for message in messages]
+    already = set(db.scalars(select(ArchivedMessage.id).where(ArchivedMessage.id.in_(ids))))
+    usernames = dict(db.execute(select(User.id, User.username).where(User.id.in_({m.user_id for m in messages}))).all())
+    now = utcnow()
+    for message in messages:
+        if message.id in already:
+            continue
+        deleted_at, deleted_by_user = message.deleted_at, message.deleted_by
+        if deleted_by is not None and deleted_at is None:
+            deleted_at, deleted_by_user = now, deleted_by
+        db.add(ArchivedMessage(
+            id=message.id, user_id=message.user_id, username=usernames.get(message.user_id),
+            room_id=message.room_id, room_name=room_names.get(message.room_id), text=message.text,
+            created_at=message.created_at, deleted_at=deleted_at, deleted_by=deleted_by_user,
+            archived_at=now, reason=reason,
+        ))
+    db.commit()
+    db.execute(delete(Message).where(Message.id.in_(ids)), execution_options={"synchronize_session": False})
+    db.commit()
+    db.expunge_all()
+
+
+def archive_messages(db: Session, now: datetime | None = None) -> int:
+    """Przenosi do archiwum wiadomości starsze niż ARCHIVE_AFTER (widoczne dalej tylko do odczytu) oraz wiadomości,
+    których pokój nie istnieje (np. po awarii przy usuwaniu pokoju – niewidoczne). Zwraca liczbę przeniesionych."""
+    cutoff = (now or utcnow()) - ARCHIVE_AFTER
+    room_names = dict(db.execute(select(Room.id, Room.name)).all())
+    moved = 0
+    while True:
+        batch = list(db.scalars(
+            select(Message)
+            .where(or_(Message.created_at < cutoff, Message.room_id.not_in(list(room_names))))
+            .order_by(Message.id).limit(ARCHIVE_BATCH)
+        ))
+        if not batch:
+            return moved
+        for reason in (ARCHIVE_REASON_AGE, ARCHIVE_REASON_ROOM_DELETED):
+            group = [m for m in batch if (m.room_id in room_names) == (reason == ARCHIVE_REASON_AGE)]
+            if group:
+                _move_to_archive(db, group, reason, room_names)
+        moved += len(batch)
+
+
+def archive_stats(db: Session) -> dict:
+    """Dla panelu administratora: ile wiadomości jest w archiwum (według powodu) i po ilu dniach trafiają tam z czatu."""
+    by_reason = dict(db.execute(
+        select(ArchivedMessage.reason, func.count(ArchivedMessage.id)).group_by(ArchivedMessage.reason)
+    ).all())
+    return {"after_days": ARCHIVE_AFTER.days, "total": sum(by_reason.values()), "by_reason": by_reason}

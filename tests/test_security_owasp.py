@@ -26,7 +26,7 @@ import main
 import services
 from conftest import TEST_PASSWORD, as_user, forged_identity, session_cookie
 from database import SessionLocal
-from models import AuthSession, Message, User
+from models import ArchivedMessage, AuthSession, Message, User
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN_SOURCE = (ROOT / "main.py").read_text(encoding="utf-8")
@@ -438,12 +438,14 @@ def test_a06_4_orphaned_message_does_not_crash_server(raw_client):
     assert raw_client.delete(f"/messages/{orphan_id}", headers=as_user("ala")).status_code in (403, 404)
 
 
-def test_a06_4_orphaned_messages_are_hidden_at_startup(client):
+def test_a06_4_orphaned_messages_are_archived(client):
+    """Wiadomość bez pokoju (awaria między zapisami do dwóch baz) trafia przy archiwizacji do archiwum, niewidoczna."""
     with SessionLocal() as db:
         db.add(Message(room_id=999_999, user_id=1, text="sierota"))
         db.commit()
-        assert services.hide_orphaned_messages(db) == 1
-        assert db.query(Message).filter(Message.deleted_at.is_(None)).count() == 0
+        assert services.archive_messages(db) == 1
+        assert db.query(Message).count() == 0
+        assert db.query(ArchivedMessage).one().reason == "usunięty pokój"
 
 
 # --- A08 Software or Data Integrity Failures -----------------------------------------------------

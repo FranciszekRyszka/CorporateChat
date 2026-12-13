@@ -8,12 +8,15 @@ Wersja po audycie bezpieczeństwa: luki z raportu `dokumentacja/owasp.md` są na
 - Konta z hasłem i sesja w ciasteczku `HttpOnly`. W bazie jest tylko hash hasła: Argon2id (profil RFC 9106
   „low memory”: 64 MiB, t=3, p=4) z losową solą. Hash ze starszymi parametrami jest przeliczany przy najbliższym logowaniu.
 - Logowanie przez firmowe SSO (OpenID Connect): Keycloak, Authentik i inni dostawcy OIDC.
-- Panel administratora (`/admin`): zalogowani użytkownicy, wylogowywanie, spięcie z dostawcą tożsamości.
+- Panel administratora (`/admin`): wszyscy użytkownicy, blokowanie kont, hasło tymczasowe, spięcie z dostawcą tożsamości,
+  liczba wiadomości w archiwum.
 - Pokoje projektowe: domyślnie `general`, `projekt-alpha`, `projekt-beta`; użytkownicy tworzą własne, publiczne lub prywatne.
 - Pokoje prywatne: niewidoczne dla obcych, członków dodaje właściciel.
 - Wiadomości w czasie rzeczywistym (WebSocket), zapisywane w osobnej bazie SQLite.
 - Historia z paginacją („Załaduj starsze”), licznik osób online, lista członków.
 - Usuwanie wiadomości i pokoi zgodnie z uprawnieniami; usunięte wiadomości zostają w bazie do audytu.
+- Archiwum (`archive.db`): wiadomości starsze niż 30 dni (w czacie widoczne dalej tylko do odczytu) i wiadomości
+  usuniętych pokoi (niewidoczne dla użytkowników).
 - Dziennik audytu zdarzeń bezpieczeństwa (JSON).
 - Interfejs w przeglądarce, bez zależności frontendowych i bez kodu z zewnętrznych serwerów.
 
@@ -30,6 +33,13 @@ Wersja po audycie bezpieczeństwa: luki z raportu `dokumentacja/owasp.md` są na
   automatycznie do niego dołącza; przez REST służy do tego `POST /rooms/{room}/join`.
 - **Wiadomość**: niepusta, maks. 2000 znaków. Znaki niewidoczne i sterujące (np. odwracające kierunek tekstu) są usuwane.
   Usunąć ją może autor albo właściciel pokoju – znika z czatu, ale zostaje w bazie z datą i autorem usunięcia.
+- **Archiwum**: wiadomości starsze niż 30 dni (`ARCHIVE_AFTER_DAYS`) trafiają do `archive.db` – przy starcie serwera i co godzinę.
+  W czacie są dalej widoczne, tylko do odczytu (etykieta „archiwum”, bez „Usuń”). Usunięcie pokoju – prywatnego lub
+  publicznego – od razu przenosi jego wiadomości do archiwum; tych użytkownicy już nie widzą.
+- **Blokada konta** (panel administratora): zablokowane konto nie loguje się hasłem ani przez SSO, wszystkie jego sesje
+  (czat i panel) kończą się od razu. Komunikat o blokadzie pojawia się dopiero po poprawnym haśle.
+- **Hasło tymczasowe** (panel administratora): zastępuje dotychczasowe hasło, kończy sesje użytkownika i działa 72 h;
+  przy logowaniu użytkownik musi ustawić własne hasło (te same reguły złożoności). Nie dotyczy kont SSO.
 - **Limity**: 20 wiadomości na 10 s na użytkownika, 10 nowych kont na godzinę z jednego adresu IP,
   20 prób logowania na 5 min z jednego adresu IP, 10 nowych pokoi na godzinę na użytkownika; ciało żądania do 64 KiB.
 
@@ -68,21 +78,28 @@ python main.py
 Następnie otwórz http://127.0.0.1:8000 i załóż konto. Aby sprawdzić czat, otwórz drugie okno prywatne (osobne ciasteczka)
 i załóż drugie konto.
 
-Aplikacja korzysta z dwóch baz danych, tworzonych automatycznie przy starcie obok kodu aplikacji:
+Aplikacja korzysta z trzech baz danych, tworzonych automatycznie przy starcie obok kodu aplikacji:
 
 | Plik | Zmienna środowiskowa | Tabele |
 |---|---|---|
 | `users.db` | `USERS_DATABASE_URL` | `users` (id, nick, hash hasła), `user_identities` (konta SSO: issuer, sub), `sessions` (skróty tokenów sesji), `rooms` (id, nazwa, opis, właściciel, prywatny, chroniony), `room_members` (członkostwo) |
 | `messages.db` | `MESSAGES_DATABASE_URL` | `messages` (id, `user_id`, `room_id`, treść, czas wysłania, czas i autor usunięcia) |
+| `archive.db` | `ARCHIVE_DATABASE_URL` | `archived_messages` (wiadomości z `messages` z tym samym id, kopią nicku i nazwy pokoju, powodem i czasem archiwizacji) |
+
+W `users.db` są też tabele panelu administratora, m.in. `user_blocks` (zablokowane konta) i `temporary_passwords`
+(hasła tymczasowe do zmiany przy logowaniu). Archiwum to osobny plik, który można osobno zabezpieczyć, zaszyfrować
+i backupować; czat czyta z niego tylko wiadomości zarchiwizowane z powodu wieku.
 
 Inną lokalizację (lub inną bazę obsługiwaną przez SQLAlchemy) ustawisz zmienną, np. `MESSAGES_DATABASE_URL=sqlite:////srv/chat/messages.db`.
 Na Linuksie i macOS pliki baz dostają uprawnienia `0600` (tylko konto, na którym działa serwer).
 
 `messages.user_id` i `messages.room_id` wskazują na rekordy w drugiej bazie, więc nie są kluczami obcymi. Spójność pilnuje aplikacja:
-usunięcie pokoju ukrywa jego wiadomości, a przy starcie ukrywane są wiadomości, których pokój nie istnieje.
+usunięcie pokoju przenosi jego wiadomości do archiwum, a archiwizacja przenosi tam też wiadomości, których pokój nie istnieje.
+Przenoszenie między bazami jest odporne na awarię: najpierw zapis w archiwum, potem usunięcie z `messages.db`.
 
 **Aktualizacja ze starszej wersji:** schemat baz się zmienił, a aplikacja nie ma migracji. Przy starcie ze starymi plikami
 zgłosi błąd z nazwą brakującej kolumny – usuń wtedy `users.db` i `messages.db` (dane zostaną utracone).
+Blokady, hasła tymczasowe i archiwum to nowe tabele i nowy plik – istniejące bazy działają z nimi bez zmian.
 
 ### Konfiguracja
 
@@ -99,7 +116,8 @@ zgłosi błąd z nazwą brakującej kolumny – usuń wtedy `users.db` i `messag
 | `ADMIN_SESSION_MINUTES` | `15` | Bezczynność, po której wygasa sesja panelu (najpóźniej po 4 h od zalogowania) |
 | `SSL_CERTFILE`, `SSL_KEYFILE` | brak | Certyfikat i klucz TLS dla `python main.py` (HTTPS i `wss://` bez reverse proxy) |
 | `PORT` | `8000` | Port dla `python main.py` |
-| `USERS_DATABASE_URL`, `MESSAGES_DATABASE_URL` | pliki obok kodu | Adresy baz danych |
+| `USERS_DATABASE_URL`, `MESSAGES_DATABASE_URL`, `ARCHIVE_DATABASE_URL` | pliki obok kodu | Adresy baz danych |
+| `ARCHIVE_AFTER_DAYS` | `30` | Po ilu dniach wiadomość trafia do archiwum (w czacie zostaje tylko do odczytu) |
 
 ### Logowanie przez SSO (Keycloak, Authentik)
 
@@ -195,8 +213,11 @@ a w bazie jest tylko jego skrót. Nowy klucz można też wygenerować na serwerz
 
 **Co jest w panelu:**
 
-- **Zalogowani użytkownicy** – osoby z ważną sesją czatu: sposób logowania (hasło / SSO), liczba sesji, ostatnie logowanie,
-  pokoje, w których są teraz połączone. Przycisk „Wyloguj” kończy wszystkie sesje osoby i zamyka jej połączenia.
+- **Użytkownicy** – wszystkie konta (także niezalogowane): sposób logowania (hasło / SSO), data założenia, liczba
+  ważnych sesji, pokoje, w których osoba jest teraz połączona, stan konta (zablokowane, hasło tymczasowe). Akcje:
+  **Zablokuj / Odblokuj** (blokada kończy wszystkie sesje i zamyka połączenia) oraz **Hasło tymczasowe** (pokazywane raz;
+  użytkownik ustawia własne przy logowaniu). Własnego konta nie da się z panelu zablokować ani zresetować.
+- **Archiwum wiadomości** – ile wiadomości jest w `archive.db` i z jakiego powodu (bez treści – tę czyta się z pliku bazy).
 - **Dostawca tożsamości (SSO)** – spięcie z Keycloakiem, Authentikiem lub innym dostawcą OIDC, test połączenia,
   włączanie i wyłączanie logowania hasłem w czacie. Zmiany działają od razu, bez restartu.
 - **Administratorzy** – lista i jednorazowy klucz dla nowego administratora (pokazywany tylko raz).
@@ -273,7 +294,7 @@ Endpointy poza `/`, `/static/*`, `GET /auth/config`, `POST /users`, `POST /auth/
 |---|---|---|
 | `GET` | `/` | Interfejs czatu (HTML) |
 | `POST` | `/users` | Rejestracja i zalogowanie, body: `{"username": "ala", "password": "..."}` |
-| `POST` | `/auth/login` | Logowanie, body jak wyżej; ustawia ciasteczko sesji |
+| `POST` | `/auth/login` | Logowanie, body jak wyżej; ustawia ciasteczko sesji. Przy haśle tymczasowym `403` z `"password_change_required": true` – ponowne żądanie z `"new_password": "..."` ustawia własne hasło i loguje |
 | `POST` | `/auth/logout` | Wylogowanie (unieważnia sesję i zamyka jej połączenia WebSocket) |
 | `GET` | `/auth/me` | Zalogowany użytkownik |
 | `GET` | `/auth/config` | Dostępne sposoby logowania: `{"local_login": true, "sso": {"name": "Keycloak", "login_url": "/auth/sso/login"}}` |
@@ -289,8 +310,10 @@ API panelu (`/admin/api/...`) wymaga sesji panelu (ciasteczko `admin_session`), 
 | `POST` | `/admin/api/setup` | Konto administratora, body: `{"setup_key": "...", "username": "...", "password": "..."}` |
 | `POST` | `/admin/api/login`, `/admin/api/logout` | Logowanie do panelu (hasło administratora) i wylogowanie |
 | `GET` | `/admin/api/me` | Zalogowany administrator i czas bezczynności sesji |
-| `GET` | `/admin/api/users` | Zalogowani użytkownicy |
-| `DELETE` | `/admin/api/users/{username}/sessions` | Wylogowanie użytkownika ze wszystkich urządzeń |
+| `GET` | `/admin/api/users` | Wszyscy użytkownicy ze stanem konta i liczbą sesji |
+| `POST`, `DELETE` | `/admin/api/users/{username}/block` | Zablokowanie (koniec wszystkich sesji) / odblokowanie konta |
+| `POST` | `/admin/api/users/{username}/temporary-password` | Hasło tymczasowe: `{"temporary_password": "...", "valid_hours": 72}`, pokazywane raz |
+| `GET` | `/admin/api/archive` | Liczba wiadomości w archiwum według powodu (bez treści) |
 | `GET` | `/admin/api/admins` | Administratorzy |
 | `POST` | `/admin/api/setup-keys` | Jednorazowy klucz dla nowego administratora |
 | `GET`, `PUT` | `/admin/api/sso` | Konfiguracja dostawcy tożsamości (sekret tylko do zapisu) |
@@ -330,8 +353,9 @@ serwer zamyka połączenie kodem `4000 + kod HTTP`: `4401` brak lub wygaśnięci
 
 - SSO tylko przez OpenID Connect (bez SAML); jeden dostawca naraz; wylogowanie nie kończy sesji u dostawcy.
 - Brak migracji schematu (tabele tworzy `create_all` przy starcie); po zmianie modeli usuń `users.db` i `messages.db`.
-- Zapis do dwóch baz nie jest jedną transakcją: przy awarii w trakcie usuwania pokoju jego wiadomości mogą pozostać widoczne
-  w bazie do następnego startu aplikacji, który je ukrywa. W czacie nie są widoczne, bo pokój już nie istnieje.
+- Zapis do kilku baz nie jest jedną transakcją: przy awarii w trakcie usuwania pokoju jego wiadomości mogą zostać
+  w `messages.db` do najbliższej archiwizacji (start serwera albo co godzinę). W czacie nie są widoczne, bo pokój już nie istnieje.
 - Pliki baz nie są szyfrowane – szyfrowanie zapewnia system (BitLocker, LUKS, FileVault) albo docelowo PostgreSQL.
 - Limity zapytań i połączenia WebSocket są w pamięci jednego procesu, więc aplikacja nie skaluje się na wiele instancji.
-- Usunięte wiadomości są przechowywane bez limitu czasu; okres retencji trzeba ustalić zgodnie z polityką firmy.
+- Archiwum i usunięte wiadomości są przechowywane bez limitu czasu; okres retencji (i usuwania z `archive.db`) trzeba
+  ustalić zgodnie z polityką firmy. Archiwum nie ma przeglądarki w panelu – treść czyta się bezpośrednio z pliku bazy.

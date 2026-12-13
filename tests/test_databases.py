@@ -2,18 +2,19 @@ from argon2 import PasswordHasher, extract_parameters
 from sqlalchemy import inspect, text
 
 from conftest import TEST_PASSWORD, as_user
-from database import messages_engine, users_engine
+from database import archive_engine, messages_engine, users_engine
 from security import PASSWORD_HASH_PARAMETERS
 
 
 def test_tables_are_split_between_databases(client):
     assert set(inspect(users_engine).get_table_names()) == {
         "users", "user_identities", "sessions", "rooms", "room_members",
-        "admins", "admin_sessions", "admin_setup_keys", "app_settings",
+        "admins", "admin_sessions", "admin_setup_keys", "app_settings", "user_blocks", "temporary_passwords",
     }
     assert set(inspect(messages_engine).get_table_names()) == {"messages"}
     columns = {c["name"] for c in inspect(messages_engine).get_columns("messages")}
     assert columns == {"id", "user_id", "room_id", "text", "created_at", "deleted_at", "deleted_by"}
+    assert set(inspect(archive_engine).get_table_names()) == {"archived_messages"}
 
 
 def test_message_stored_with_user_and_room_ids(client):
@@ -30,7 +31,7 @@ def test_message_stored_with_user_and_room_ids(client):
     assert row.created_at is not None
 
 
-def test_deleting_room_hides_its_messages_in_messages_db(client):
+def test_deleting_room_moves_its_messages_to_archive(client):
     ala = as_user("ala")
     client.post("/rooms", json={"name": "tmp"}, headers=ala)
     client.post("/rooms/general/join", headers=ala)
@@ -40,10 +41,12 @@ def test_deleting_room_hides_its_messages_in_messages_db(client):
     assert client.delete("/rooms/tmp", headers=ala).status_code == 204
 
     with messages_engine.connect() as conn:
-        visible = conn.execute(text("SELECT text FROM messages WHERE deleted_at IS NULL")).scalars().all()
-        archived = conn.execute(text("SELECT text FROM messages WHERE deleted_at IS NOT NULL")).scalars().all()
-    assert visible == ["zostaje"]
-    assert archived == ["do usunięcia"]  # zachowana do audytu (owasp.md A08-1)
+        current = conn.execute(text("SELECT text FROM messages")).scalars().all()
+    with archive_engine.connect() as conn:
+        archived = conn.execute(text("SELECT text, room_name, reason, deleted_at FROM archived_messages")).all()
+    assert current == ["zostaje"]
+    assert [(a.text, a.room_name, a.reason) for a in archived] == [("do usunięcia", "tmp", "usunięty pokój")]
+    assert archived[0].deleted_at is not None  # zachowana do audytu (owasp.md A08-1), oznaczona jako usunięta
 
     # Nowy pokój o tej samej nazwie dostaje nowe id i nie przejmuje starej historii.
     client.post("/rooms", json={"name": "tmp"}, headers=ala)

@@ -20,6 +20,7 @@ def _free_port() -> int:
 _tmpdir = tempfile.mkdtemp(prefix="corporatechat-tests-")
 os.environ["USERS_DATABASE_URL"] = f"sqlite:///{Path(_tmpdir) / 'users.db'}"
 os.environ["MESSAGES_DATABASE_URL"] = f"sqlite:///{Path(_tmpdir) / 'messages.db'}"
+os.environ["ARCHIVE_DATABASE_URL"] = f"sqlite:///{Path(_tmpdir) / 'archive.db'}"
 os.environ["ALLOWED_HOSTS"] = "testserver,127.0.0.1,localhost"  # testserver: domyślny Host w TestClient
 
 # Logowanie SSO przez testowego dostawcę OIDC (tests/fake_idp.py), uruchamianego przez fixture `idp`.
@@ -185,7 +186,11 @@ def open_page(browser, request):
         page = context.new_page()
         opened.append((context, page, role))
         page.dialogs = []
-        page.on("dialog", lambda d: (page.dialogs.append(d.message), d.dismiss()))
+        # Okna dialogowe są zapisywane (wykrywanie XSS) i odrzucane; strona z `accept_dialogs = True`
+        # je akceptuje – np. potwierdzenia „Zablokować konto?” w panelu administratora.
+        page.accept_dialogs = False
+        page.on("dialog", lambda d: (page.dialogs.append(d.message),
+                                     d.accept() if page.accept_dialogs else d.dismiss()))
         page.goto(base_url + "/")
         return page
 

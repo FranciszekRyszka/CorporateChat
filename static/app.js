@@ -10,13 +10,14 @@ const narrowScreen = window.matchMedia("(max-width: 760px)");
 const plural = (n, one, few, many) =>
   n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? few : many;
 const timeOnly = iso => new Date(iso).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"});
+const dayOnly = iso => new Date(iso).toLocaleDateString("pl-PL", {day: "2-digit", month: "2-digit"});
 const fullDate = iso => new Date(iso).toLocaleString("pl-PL", {dateStyle: "long", timeStyle: "medium"});
 let me = null, ws = null, current = null, rooms = [], oldestId = null;
 // Reguły hasła podaje serwer (/auth/config) – podpowiedź jest zawsze zgodna z tym, co sprawdza services.py.
 let passwordRules = null;
 
 class ApiError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, data) { super(message); this.status = status; this.data = data || {}; }
 }
 
 async function api(method, path, body) {
@@ -27,14 +28,14 @@ async function api(method, path, body) {
   }
   const res = await fetch(path, opts);
   if (!res.ok) {
-    let detail = res.statusText;
+    let detail = res.statusText, data = {};
     try {
-      const data = await res.json();
+      data = await res.json();
       if (typeof data.detail === "string") detail = data.detail;
       else if (Array.isArray(data.detail)) detail = data.detail.map(d => d.msg).join("; ");
     } catch (_) { /* odpowiedź bez JSON – zostaje statusText */ }
     if (res.status === 401 && me) showLogin("Sesja wygasła – zaloguj się ponownie.");
-    throw new ApiError(res.status, detail);
+    throw new ApiError(res.status, detail, data);
   }
   return res.status === 204 ? null : res.json();
 }
@@ -68,15 +69,17 @@ function setRoomsOpen(open) {
 
 $("roomsToggle").addEventListener("click", () => setRoomsOpen(!$("app").classList.contains("rooms-open")));
 
-async function authenticate(path) {
+async function authenticate(path, extra = {}) {
   const username = $("username").value.trim();
   const password = $("password").value;
   $("authError").textContent = "";
   try {
-    const user = await api("POST", path, {username, password});
-    $("password").value = ""; $("password2").value = "";
+    const user = await api("POST", path, {username, password, ...extra});
+    for (const id of ["password", "password2", "newPassword", "newPassword2"]) $(id).value = "";
     showApp(user);
   } catch (e) {
+    // Hasło tymczasowe od administratora: serwer prosi o nowe hasło, zanim wpuści do czatu.
+    if (e.data.password_change_required && $("authForm").dataset.mode !== "change") setAuthMode("change");
     $("authError").textContent = e.message;
   }
 }
@@ -95,40 +98,55 @@ async function setupLoginOptions() {
 // Powrót z nieudanego logowania SSO: serwer przekazuje tylko stały kod, komunikat jest tutaj.
 function takeSsoError() {
   const params = new URLSearchParams(location.search);
-  if (params.get("sso") !== "error") return "";
+  const code = params.get("sso");
+  if (code !== "error" && code !== "blocked") return "";
   history.replaceState(null, "", "/");
-  return "Logowanie przez SSO nie powiodło się. Spróbuj ponownie.";
+  return code === "blocked" ? "Konto jest zablokowane – skontaktuj się z administratorem."
+                            : "Logowanie przez SSO nie powiodło się. Spróbuj ponownie.";
 }
 
 // Formularz ma dwa tryby: logowanie (domyślnie) i zakładanie konta, w którym hasło trzeba wpisać dwa razy.
+// Tryby: "login" (hasło raz), "register" (hasło dwa razy) i "change" (hasło tymczasowe od administratora:
+// stare hasło zostaje w polu „Hasło”, a użytkownik dwa razy podaje nowe).
 function setAuthMode(mode) {
-  const register = mode === "register";
+  const register = mode === "register", change = mode === "change";
   $("authForm").dataset.mode = mode;
   $("confirmGroup").classList.toggle("hidden", !register);
-  $("password2").required = register;
-  $("password2").value = "";
+  $("newPasswordGroup").classList.toggle("hidden", !change);
+  for (const id of ["password2", "newPassword", "newPassword2"]) $(id).value = "";
   $("password").autocomplete = register ? "new-password" : "current-password";
   // Przy błędzie wyświetla się komunikat serwera, który mówi też, czego w haśle brakuje.
-  $("passwordHint").textContent = passwordRules ? `Hasło: ${passwordRules}; inne niż nick.` : "";
-  $("passwordHint").classList.toggle("hidden", !register || !passwordRules);
-  $("loginBtn").classList.toggle("hidden", register);
-  $("registerBtn").classList.toggle("hidden", register);
+  const label = change ? "Nowe hasło" : "Hasło";
+  $("passwordHint").textContent = passwordRules ? `${label}: ${passwordRules}; inne niż nick.` : "";
+  $("passwordHint").classList.toggle("hidden", !(register || change) || !passwordRules);
+  $("loginBtn").classList.toggle("hidden", register || change);
+  $("registerBtn").classList.toggle("hidden", register || change);
   $("createBtn").classList.toggle("hidden", !register);
-  $("backToLoginBtn").classList.toggle("hidden", !register);
+  $("changeBtn").classList.toggle("hidden", !change);
+  $("backToLoginBtn").classList.toggle("hidden", !(register || change));
+  $("backToLoginBtn").textContent = change ? "Anuluj" : "Mam już konto";
   $("authError").textContent = "";
-  ($("username").value.trim() ? (register ? $("password2") : $("password")) : $("username")).focus();
+  const target = change ? $("newPassword") : register ? $("password2") : $("password");
+  ($("username").value.trim() ? target : $("username")).focus();
+}
+
+function passwordsDiffer(firstId, secondId) {
+  if ($(firstId).value === $(secondId).value) return false;
+  $("authError").textContent = "Hasła nie są takie same – wpisz je ponownie.";
+  $(secondId).value = "";
+  $(secondId).focus();
+  return true;
 }
 
 $("authForm").addEventListener("submit", e => {
   e.preventDefault();
-  if ($("authForm").dataset.mode !== "register") {
-    authenticate("/auth/login");
-  } else if ($("password").value !== $("password2").value) {
-    $("authError").textContent = "Hasła nie są takie same – wpisz je ponownie.";
-    $("password2").value = "";
-    $("password2").focus();
+  const mode = $("authForm").dataset.mode;
+  if (mode === "register") {
+    if (!passwordsDiffer("password", "password2")) authenticate("/users");
+  } else if (mode === "change") {
+    if (!passwordsDiffer("newPassword", "newPassword2")) authenticate("/auth/login", {new_password: $("newPassword").value});
   } else {
-    authenticate("/users");
+    authenticate("/auth/login");
   }
 });
 $("registerBtn").addEventListener("click", () => setAuthMode("register"));
@@ -208,17 +226,24 @@ function buildMessage(m) {
   div.className = "msg " + m.type;
   if (m.type === "message" && me && m.user === me.username) div.classList.add("mine");
   if (m.id != null) div.dataset.id = m.id;
+  if (m.archived) div.classList.add("archived");
   const ts = document.createElement("span"); ts.className = "ts";
-  ts.textContent = timeOnly(m.ts);
+  ts.textContent = m.archived ? dayOnly(m.ts) : timeOnly(m.ts);  // archiwum: starsze niż 30 dni – data zamiast godziny
   ts.title = fullDate(m.ts);
   const body = document.createElement("span"); body.className = "body";
   if (m.type === "message") {
     const u = document.createElement("span"); u.className = "user"; u.textContent = m.user;
+    if (m.archived) {
+      const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "archiwum";
+      tag.title = "Wiadomość z archiwum – tylko do odczytu";
+      u.append(" ", tag);
+    }
     body.appendChild(u);
   }
   body.appendChild(document.createTextNode(m.text));
   div.append(ts, body);
-  if (m.type === "message" && (m.user === me.username || isOwner(currentRoom()))) {
+  // Wiadomości z archiwum są tylko do odczytu – bez przycisku „Usuń”.
+  if (m.type === "message" && !m.archived && (m.user === me.username || isOwner(currentRoom()))) {
     const del = document.createElement("button"); del.className = "del"; del.type = "button"; del.textContent = "Usuń";
     del.addEventListener("click", () => deleteMessage(m.id));
     div.appendChild(del);
@@ -314,7 +339,10 @@ async function joinRoom(room) {
     if (ws !== sock) return;
     ws = null;
     setInputEnabled(false);
-    if (e.code === 4401) { showLogin("Sesja wygasła – zaloguj się ponownie."); return; }
+    if (e.code === 4401) {  // wylogowanie, blokada konta albo zmiana hasła przez administratora
+      showLogin(e.reason && e.reason !== "Wylogowano" ? `${e.reason}.` : "Sesja wygasła – zaloguj się ponownie.");
+      return;
+    }
     if (e.code === 4410) {
       current = null;
       $("title").textContent = "Pokój został usunięty";

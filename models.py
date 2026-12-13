@@ -3,6 +3,7 @@
 Baza użytkowników: users, user_identities (konta SSO), sessions, rooms, room_members,
 admins, admin_sessions, admin_setup_keys, app_settings (panel administratora).
 Baza wiadomości: messages (user_id, room_id, treść, czas wysłania, znacznik usunięcia).
+Archiwum: archived_messages (wiadomości starsze niż ARCHIVE_AFTER_DAYS i wiadomości usuniętych pokoi).
 
 Wiadomości są w osobnej bazie, więc messages.user_id i messages.room_id nie mają kluczy obcych
 (baza nie może ich sprawdzić). Spójność pilnuje services.py.
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from database import MessagesBase, UsersBase
+from database import ArchiveBase, MessagesBase, UsersBase
 
 
 def utcnow() -> datetime:
@@ -114,6 +115,31 @@ class AdminSetupKey(UsersBase):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))  # NULL: przy starcie
 
 
+class UserBlock(UsersBase):
+    """Zablokowane konto: nie loguje się żadną drogą (hasło, SSO), a jego sesje są nieważne.
+    Osobna tabela zamiast kolumny w users – istniejące bazy nie wymagają zmian."""
+
+    __tablename__ = "user_blocks"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    blocked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    blocked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class TemporaryPassword(UsersBase):
+    """Hasło ustawione przez administratora: działa raz – przy logowaniu użytkownik musi ustawić własne.
+
+    Samo hasło to zwykły hash w users.password_hash; ten wiersz oznacza, że jest tymczasowe i do kiedy ważne.
+    """
+
+    __tablename__ = "temporary_passwords"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class AppSetting(UsersBase):
     """Ustawienia zmieniane w panelu administratora (wartość w JSON; sekrety zaszyfrowane)."""
 
@@ -181,3 +207,34 @@ class Message(MessagesBase):
     room: Mapped[Room | None] = relationship(
         Room, primaryjoin=lambda: Message.room_id == Room.id, foreign_keys=lambda: [Message.room_id], viewonly=True
     )
+
+
+# --- Archiwum ------------------------------------------------------------------------------------
+
+ARCHIVE_REASON_AGE = "wiek"
+ARCHIVE_REASON_ROOM_DELETED = "usunięty pokój"
+
+
+class ArchivedMessage(ArchiveBase):
+    """Wiadomość przeniesiona z bazy wiadomości. Zachowuje oryginalne `id`, więc historia czatu łączy bieżące
+    i zarchiwizowane wiadomości w jednej kolejności. Nick i nazwa pokoju są kopią do audytu – pokój mógł zostać usunięty.
+
+    Widoczność w czacie: tylko powód „wiek”, nieusunięte i tylko w istniejącym pokoju (tylko do odczytu).
+    Wiadomości usuniętych pokoi (prywatnych i publicznych) są w archiwum, ale niewidoczne dla użytkowników.
+    """
+
+    __tablename__ = "archived_messages"
+    __table_args__ = (Index("ix_archived_messages_room_id_id", "room_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    user_id: Mapped[int] = mapped_column(Integer)
+    username: Mapped[str | None] = mapped_column(String(32))
+    room_id: Mapped[int] = mapped_column(Integer)
+    room_name: Mapped[str | None] = mapped_column(String(32))
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_by: Mapped[int | None] = mapped_column(Integer)
+    archived_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reason: Mapped[str] = mapped_column(String(32))
+

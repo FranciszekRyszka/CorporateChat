@@ -19,6 +19,12 @@ class Credentials(_Request):
     password: str = Field(max_length=_FIELD_LIMIT)
 
 
+class LoginCredentials(Credentials):
+    """Logowanie do czatu. `new_password` – gdy hasło jest tymczasowe (nadane przez administratora)."""
+
+    new_password: str | None = Field(None, max_length=_FIELD_LIMIT)
+
+
 class UserOut(BaseModel):
     username: str
     created_at: str
@@ -61,6 +67,7 @@ class MessageOut(BaseModel):
     user: str
     text: str
     ts: str
+    archived: bool = False  # z archiwum (starsza niż ARCHIVE_AFTER_DAYS) – tylko do odczytu
 
 
 # --- Panel administratora ------------------------------------------------------------------------

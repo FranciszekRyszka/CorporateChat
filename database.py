@@ -1,10 +1,12 @@
-"""Dwie bazy danych, silniki SQLAlchemy, fabryka sesji i zależność FastAPI dostarczająca sesję.
+"""Trzy bazy danych, silniki SQLAlchemy, fabryka sesji i zależność FastAPI dostarczająca sesję.
 
-- baza użytkowników (USERS_DATABASE_URL, domyślnie users.db): users, sessions, rooms, room_members
-- baza wiadomości (MESSAGES_DATABASE_URL, domyślnie messages.db): messages
+- baza użytkowników (USERS_DATABASE_URL, domyślnie users.db): users, sessions, rooms, room_members, panel administratora
+- baza wiadomości (MESSAGES_DATABASE_URL, domyślnie messages.db): messages – bieżący czat
+- archiwum (ARCHIVE_DATABASE_URL, domyślnie archive.db): archived_messages – wiadomości starsze niż ARCHIVE_AFTER_DAYS
+  i wiadomości usuniętych pokoi; osobny plik, który można osobno zabezpieczyć, zaszyfrować i backupować
 
-Jedna sesja obsługuje obie bazy: każdy model trafia do bazy według klasy bazowej,
-z której dziedziczy (UsersBase albo MessagesBase).
+Jedna sesja obsługuje wszystkie bazy: każdy model trafia do bazy według klasy bazowej,
+z której dziedziczy (UsersBase, MessagesBase albo ArchiveBase).
 """
 import os
 from collections.abc import Iterator
@@ -17,6 +19,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 BASE_DIR = Path(__file__).resolve().parent
 USERS_DATABASE_URL = os.getenv("USERS_DATABASE_URL", f"sqlite:///{(BASE_DIR / 'users.db').as_posix()}")
 MESSAGES_DATABASE_URL = os.getenv("MESSAGES_DATABASE_URL", f"sqlite:///{(BASE_DIR / 'messages.db').as_posix()}")
+ARCHIVE_DATABASE_URL = os.getenv("ARCHIVE_DATABASE_URL", f"sqlite:///{(BASE_DIR / 'archive.db').as_posix()}")
 
 
 def _make_engine(url: str) -> Engine:
@@ -37,6 +40,7 @@ def _make_engine(url: str) -> Engine:
 
 users_engine = _make_engine(USERS_DATABASE_URL)
 messages_engine = _make_engine(MESSAGES_DATABASE_URL)
+archive_engine = _make_engine(ARCHIVE_DATABASE_URL)
 
 
 class UsersBase(DeclarativeBase):
@@ -47,13 +51,17 @@ class MessagesBase(DeclarativeBase):
     """Modele zapisywane w bazie wiadomości."""
 
 
+class ArchiveBase(DeclarativeBase):
+    """Modele zapisywane w archiwum wiadomości."""
+
+
 SessionLocal = sessionmaker(
-    binds={UsersBase: users_engine, MessagesBase: messages_engine},
+    binds={UsersBase: users_engine, MessagesBase: messages_engine, ArchiveBase: archive_engine},
     autoflush=False,
     expire_on_commit=False,
 )
 
-_BASES = ((UsersBase, users_engine), (MessagesBase, messages_engine))
+_BASES = ((UsersBase, users_engine), (MessagesBase, messages_engine), (ArchiveBase, archive_engine))
 
 
 def _restrict_file_permissions(engine: Engine) -> None:
@@ -91,6 +99,7 @@ def create_all() -> None:
 
 
 def drop_all() -> None:
+    ArchiveBase.metadata.drop_all(archive_engine)
     MessagesBase.metadata.drop_all(messages_engine)
     UsersBase.metadata.drop_all(users_engine)
 

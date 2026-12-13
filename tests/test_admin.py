@@ -20,7 +20,7 @@ import services
 from conftest import TEST_PASSWORD, as_user, forged_identity, session_cookie
 from database import SessionLocal, users_engine
 from fake_idp import CLIENT_ID, CLIENT_SECRET
-from models import Admin, AdminSession, AdminSetupKey, User
+from models import Admin, AdminSession, AdminSetupKey, TemporaryPassword, User, UserBlock
 from security import SecretBox, hash_password, hash_token
 from test_sso import sso_login
 
@@ -188,8 +188,9 @@ def test_admin_session_cookie_is_protected(client):
 # --- Dostęp do panelu ------------------------------------------------------------------------------
 
 ADMIN_ENDPOINTS = [("GET", "/admin/api/me"), ("GET", "/admin/api/users"), ("GET", "/admin/api/admins"),
-                   ("GET", "/admin/api/sso"), ("POST", "/admin/api/setup-keys"),
-                   ("DELETE", "/admin/api/users/ala/sessions"), ("PUT", "/admin/api/login-settings")]
+                   ("GET", "/admin/api/sso"), ("POST", "/admin/api/setup-keys"), ("PUT", "/admin/api/login-settings"),
+                   ("POST", "/admin/api/users/ala/block"), ("DELETE", "/admin/api/users/ala/block"),
+                   ("POST", "/admin/api/users/ala/temporary-password"), ("GET", "/admin/api/archive")]
 
 
 @pytest.mark.parametrize(("method", "path"), ADMIN_ENDPOINTS, ids=[p for _, p in ADMIN_ENDPOINTS])
@@ -286,45 +287,160 @@ def test_admin_page_is_served_with_security_headers(client):
 
 # --- Zalogowani użytkownicy ------------------------------------------------------------------------
 
-def test_logged_in_users_are_listed(client):
+def test_all_users_are_listed(client):
+    """Panel pokazuje wszystkich użytkowników – także bez ważnej sesji – ale nie konto techniczne `system`."""
     as_user("ala")
     ola = as_user("ola")
     as_user("ola")  # druga sesja (np. drugie urządzenie)
     with SessionLocal() as db:
-        expired = User(username="dawniej", password_hash=None)
-        db.add(expired)
+        db.add(User(username="dawniej", password_hash=hash_password(TEST_PASSWORD)))
         db.commit()
-        services.create_session(db, expired.id)
-    with users_engine.begin() as conn:
-        conn.execute(text("UPDATE sessions SET expires_at = '2000-01-01 00:00:00' WHERE user_id = "
-                          "(SELECT id FROM users WHERE username = 'dawniej')"))
-
+    headers = admin_headers()
     with client.websocket_connect("/ws/general", headers=ola) as ws:
         ws.receive_json()
-        users = {u["username"]: u for u in client.get("/admin/api/users", headers=admin_headers()).json()}
-    assert set(users) == {"ala", "ola"}  # wygasła sesja się nie liczy
+        users = {u["username"]: u for u in client.get("/admin/api/users", headers=headers).json()}
+    assert set(users) == {"ala", "ola", "dawniej", "szef"}
     assert users["ola"]["sessions"] == 2 and users["ola"]["online_rooms"] == ["general"]
-    assert users["ala"]["online_rooms"] == [] and users["ala"]["method"] == "hasło"
+    assert users["dawniej"]["sessions"] == 0 and users["dawniej"]["online_rooms"] == []
+    assert users["ala"]["method"] == "hasło" and users["ala"]["blocked"] is False
+    assert users["szef"]["admin"] is True and users["szef"]["is_me"] is True and users["ala"]["is_me"] is False
 
 
 def test_sso_users_are_marked(client, idp):
     sso_login(client)
-    users = client.get("/admin/api/users", headers=admin_headers()).json()
-    assert [(u["username"], u["method"]) for u in users] == [("jan.kowalski", "sso")]
+    users = {u["username"]: u for u in client.get("/admin/api/users", headers=admin_headers()).json()}
+    assert users["jan.kowalski"]["method"] == "sso" and users["szef"]["method"] == "hasło"
 
 
-def test_admin_can_log_user_out_everywhere(client, caplog):
+# --- Blokowanie kont -------------------------------------------------------------------------------
+
+def test_admin_can_block_user(client, caplog):
     caplog.set_level(logging.INFO)
     ala = as_user("ala")
     with client.websocket_connect("/ws/general", headers=ala) as ws:
         ws.receive_json()
-        assert client.delete("/admin/api/users/ala/sessions", headers=admin_headers()).status_code == 204
+        assert client.post("/admin/api/users/ala/block", headers=admin_headers()).status_code == 204
         with pytest.raises(WebSocketDisconnect) as exc:
             ws.receive_json()
-    assert exc.value.code == 4401
-    assert client.get("/rooms", headers=ala).status_code == 401
-    event = next(e for e in audit_records(caplog) if e["event"] == "admin_revoked_sessions")
+    assert exc.value.code == 4401  # połączenie zamknięte od razu
+    assert client.get("/rooms", headers=ala).status_code == 401  # sesja unieważniona
+    login = client.post("/auth/login", json={"username": "ala", "password": TEST_PASSWORD})
+    assert login.status_code == 403 and "zablokowane" in login.json()["detail"]
+    users = {u["username"]: u for u in client.get("/admin/api/users", headers=admin_headers()).json()}
+    assert users["ala"]["blocked"] is True and users["ala"]["sessions"] == 0
+    event = next(e for e in audit_records(caplog) if e["event"] == "admin_blocked_user")
     assert (event["user"], event["target"], event["sessions"]) == ("szef", "ala", 1)
+
+
+def test_blocked_status_is_revealed_only_after_correct_password(client):
+    as_user("ala")
+    client.post("/admin/api/users/ala/block", headers=admin_headers())
+    wrong = client.post("/auth/login", json={"username": "ala", "password": "Zle-Haslo-2026!!"})
+    assert wrong.status_code == 401 and "zablokowane" not in wrong.json()["detail"]  # bez enumeracji
+
+
+def test_unblocked_user_can_log_in_again(client):
+    as_user("ala")
+    headers = admin_headers()
+    client.post("/admin/api/users/ala/block", headers=headers)
+    assert client.delete("/admin/api/users/ala/block", headers=headers).status_code == 204
+    assert client.post("/auth/login", json={"username": "ala", "password": TEST_PASSWORD}).status_code == 200
+
+
+def test_blocked_session_is_rejected_even_if_it_survived(client):
+    """Obrona w głąb: sesja zablokowanego konta jest nieważna, nawet gdyby nie została usunięta."""
+    ala = as_user("ala")
+    with SessionLocal() as db:
+        db.add(UserBlock(user_id=services._find_user(db, "ala").id))
+        db.commit()
+    assert client.get("/rooms", headers=ala).status_code == 401
+
+
+def test_blocked_sso_user_cannot_log_in(client, idp):
+    sso_login(client)
+    client.cookies.clear()
+    client.post("/admin/api/users/jan.kowalski/block", headers=admin_headers())
+    res = sso_login(client)
+    assert res.status_code == 303 and res.headers["location"] == "/?sso=blocked"
+    assert "session=" not in res.headers.get("set-cookie", "")
+
+
+def test_blocked_admin_loses_panel_access(client):
+    second = admin_headers("drugi")
+    client.post("/admin/api/users/drugi/block", headers=admin_headers())
+    assert client.get("/admin/api/me", headers=second).status_code == 401
+    assert client.post("/admin/api/login", json={"username": "drugi", "password": ADMIN_PASSWORD}).status_code == 403
+
+
+@pytest.mark.parametrize(("path", "code"), [("szef", 403), ("system", 422), ("nikt", 404)])
+def test_block_rejects_own_system_and_missing_accounts(client, path, code):
+    assert client.post(f"/admin/api/users/{path}/block", headers=admin_headers()).status_code == code
+
+
+# --- Hasło tymczasowe ------------------------------------------------------------------------------
+
+def issue_temporary_password(client, username="ala") -> str:
+    res = client.post(f"/admin/api/users/{username}/temporary-password", headers=admin_headers())
+    assert res.status_code == 201, res.json()
+    assert res.json()["valid_hours"] == 72
+    return res.json()["temporary_password"]
+
+
+def test_temporary_password_meets_password_rules(client):
+    as_user("ala")
+    for _ in range(20):  # losowe – kilka prób
+        temporary = issue_temporary_password(client)
+        assert services.validate_password(temporary, "ala") == temporary
+        assert not set(temporary) & set("IlO0")  # bez znaków łatwych do pomylenia
+
+
+def test_temporary_password_forces_new_password(client, caplog):
+    caplog.set_level(logging.INFO)
+    ala = as_user("ala")
+    temporary = issue_temporary_password(client)
+    assert client.get("/rooms", headers=ala).status_code == 401  # dotychczasowe sesje zakończone
+    assert client.post("/auth/login", json={"username": "ala", "password": TEST_PASSWORD}).status_code == 401
+
+    first = client.post("/auth/login", json={"username": "ala", "password": temporary})
+    assert first.status_code == 403 and first.json()["password_change_required"] is True
+    assert "session=" not in first.headers.get("set-cookie", "")
+
+    weak = client.post("/auth/login", json={"username": "ala", "password": temporary, "new_password": "krotkie"})
+    assert weak.status_code == 422
+    same = client.post("/auth/login", json={"username": "ala", "password": temporary, "new_password": temporary})
+    assert same.status_code == 422 and "inne niż hasło tymczasowe" in same.json()["detail"]
+
+    new_password = "Wlasne-Nowe-Haslo-99"
+    ok = client.post("/auth/login", json={"username": "ala", "password": temporary, "new_password": new_password})
+    assert ok.status_code == 200 and "session=" in ok.headers["set-cookie"]
+    client.cookies.clear()
+    assert client.post("/auth/login", json={"username": "ala", "password": temporary}).status_code == 401
+    assert client.post("/auth/login", json={"username": "ala", "password": new_password}).status_code == 200
+    assert temporary not in " ".join(r.getMessage() for r in caplog.records)  # hasło nie trafia do logów
+
+
+def test_temporary_password_expires(client):
+    as_user("ala")
+    temporary = issue_temporary_password(client)
+    with SessionLocal() as db:
+        db.get(TemporaryPassword, services._find_user(db, "ala").id).expires_at = services.utcnow()
+        db.commit()
+    res = client.post("/auth/login", json={"username": "ala", "password": temporary, "new_password": "Wlasne-Nowe-Haslo-99"})
+    assert res.status_code == 401 and "wygasło" in res.json()["detail"]
+
+
+def test_temporary_password_is_required_before_panel_login(client):
+    admin_headers("drugi")
+    temporary = issue_temporary_password(client, "drugi")
+    res = client.post("/admin/api/login", json={"username": "drugi", "password": temporary})
+    assert res.status_code == 403 and "logowaniu do czatu" in res.json()["detail"]
+
+
+@pytest.mark.parametrize(("username", "code"), [("szef", 403), ("jan.kowalski", 409)])
+def test_temporary_password_not_for_self_or_sso(client, idp, username, code):
+    sso_login(client)
+    res = client.post(f"/admin/api/users/{username}/temporary-password", headers=admin_headers())
+    assert res.status_code == code
 
 
 def test_new_admin_with_key_generated_in_panel(client, caplog):
@@ -503,4 +619,57 @@ def test_admin_setup_requires_password_twice(live_server, open_page):
     page.click("#adminSetup button[type=submit]")
     page.wait_for_selector("#panel:not(.hidden)")
     assert page.text_content("#adminName") == "szef"
+
+
+@pytest.mark.browser
+def test_admin_blocks_user_and_issues_temporary_password_in_browser(live_server, open_page):
+    """Panel: blokada zalogowanej osoby rozłącza jej czat; po odblokowaniu hasło tymczasowe i ustawienie własnego."""
+    as_user("ala")
+    admin_headers("szef")  # konto administratora z hasłem ADMIN_PASSWORD
+
+    chat = open_page(live_server, "czat-ali")
+    chat.fill("#username", "ala")
+    chat.fill("#password", TEST_PASSWORD)
+    chat.click("#loginBtn")
+    chat.locator("#rooms li", has_text="#general").first.click()
+    chat.wait_for_function("() => !document.getElementById('text').disabled")
+
+    panel = open_page(live_server + "/admin", "panel")
+    panel.accept_dialogs = True  # potwierdzenia „Zablokować konto?”, „Nadać hasło tymczasowe?”
+    panel.wait_for_selector("#adminLogin:not(.hidden)")
+    panel.fill("#loginUsername", "szef")
+    panel.fill("#loginPassword", ADMIN_PASSWORD)
+    panel.click("#adminLogin button[type=submit]")
+    panel.wait_for_selector("#panel:not(.hidden)")
+    row = panel.locator("#usersTable tr", has_text="ala")
+
+    row.get_by_role("button", name="Zablokuj").click()
+    row.locator(".badge.blocked").wait_for()
+    chat.wait_for_selector("#auth:not(.hidden)")  # czat rozłączony od razu
+    chat.wait_for_function("() => document.getElementById('authError').textContent.includes('zablokowane')")
+    chat.fill("#username", "ala")
+    chat.fill("#password", TEST_PASSWORD)
+    chat.click("#loginBtn")
+    chat.wait_for_function("() => document.getElementById('authError').textContent.includes('zablokowane')")
+
+    row.get_by_role("button", name="Odblokuj").click()
+    row.get_by_role("button", name="Zablokuj").wait_for()
+    row.get_by_role("button", name="Hasło tymczasowe").click()
+    panel.wait_for_selector("#tempPasswordBox:not(.hidden)")
+    temporary = panel.text_content("#tempPassword")
+    assert services.validate_password(temporary, "ala") == temporary
+    row.locator(".badge.pending").wait_for()
+
+    chat.fill("#password", temporary)
+    chat.click("#loginBtn")
+    chat.wait_for_selector("#newPassword:visible")  # serwer wymaga własnego hasła
+    chat.fill("#newPassword", "Wlasne-Nowe-Haslo-99")
+    chat.fill("#newPassword2", "Wlasne-Nowe-Haslo-98")
+    chat.click("#changeBtn")
+    chat.wait_for_function("() => document.getElementById('authError').textContent.includes('nie są takie same')")
+    chat.fill("#newPassword2", "Wlasne-Nowe-Haslo-99")
+    chat.click("#changeBtn")
+    chat.wait_for_selector("#app:not(.hidden)")
+    assert chat.text_content("#me") == "ala"
+    assert chat.evaluate("() => window.__xss") is None
 
