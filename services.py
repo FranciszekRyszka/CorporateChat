@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -351,28 +352,32 @@ def is_admin(db: Session, user_id: int) -> bool:
 
 
 def issue_admin_setup_key(db: Session, created_by: int | None = None) -> str:
-    """Nowy jednorazowy klucz do założenia konta administratora (ważny SETUP_KEY_TTL). Zwraca klucz; w bazie skrót."""
-    key = new_session_token()
+    """Nowy jednorazowy klucz do założenia konta administratora (ważny SETUP_KEY_TTL). Zwraca klucz; w bazie skrót.
+
+    Klucz szesnastkowy (192 bity): bez myślników i podkreśleń, więc dwuklik w terminalu zaznacza go w całości.
+    """
+    key = secrets.token_hex(24)
     db.add(AdminSetupKey(key_hash=hash_token(key), expires_at=utcnow() + SETUP_KEY_TTL, created_by=created_by))
     db.commit()
     return key
 
 
 def issue_startup_setup_key(db: Session) -> str | None:
-    """Klucz pokazywany przy starcie, dopóki nie ma żadnego administratora.
+    """Klucz pokazywany przy starcie, dopóki nie ma żadnego administratora. Gdy administrator istnieje, zwraca None.
 
-    Każdy start unieważnia poprzedni klucz startowy, więc przegapiony klucz nie zostaje ważny na zawsze,
-    a nowy dostaje się po prostu przez restart. Gdy administrator istnieje, zwraca None.
+    Wcześniejsze klucze startowe zostają ważne (do wygaśnięcia po SETUP_KEY_TTL albo założenia pierwszego konta):
+    drugie uruchomienie aplikacji – np. przeładowanie w trybie --reload albo proces, który zaraz kończy się błędem
+    zajętego portu – nie może unieważnić klucza, który administrator właśnie przepisuje z konsoli działającego serwera.
     """
     if admin_exists(db):
         return None
-    db.execute(delete(AdminSetupKey).where(AdminSetupKey.created_by.is_(None)))
     return issue_admin_setup_key(db)
 
 
 def create_admin_account(db: Session, username: str | None, password: str | None, setup_key: str | None) -> User:
     """Konto administratora – tylko z ważnym kluczem instalacyjnym, który zostaje przy tym zużyty."""
-    key_row = db.scalar(select(AdminSetupKey).where(AdminSetupKey.key_hash == hash_token(setup_key or "")))
+    setup_key = "".join((setup_key or "").split())  # spacje i znaki nowej linii z kopiowania z konsoli
+    key_row = db.scalar(select(AdminSetupKey).where(AdminSetupKey.key_hash == hash_token(setup_key)))
     if key_row is None or as_utc(key_row.expires_at) <= utcnow():
         raise Forbidden("Nieprawidłowy lub wygasły klucz instalacyjny")
     username = normalize_username(username)
@@ -385,6 +390,9 @@ def create_admin_account(db: Session, username: str | None, password: str | None
         raise Forbidden("Nieprawidłowy lub wygasły klucz instalacyjny")
     user = User(username=username, password_hash=hash_password(password))
     db.add_all([user, Admin(user=user)])
+    # Pozostałe klucze z konsoli (start serwera, `python main.py admin-key`) nie są już potrzebne;
+    # klucze wygenerowane w panelu dla kolejnych administratorów (created_by) zostają ważne.
+    db.execute(delete(AdminSetupKey).where(AdminSetupKey.created_by.is_(None)))
     _commit_or_conflict(db, "Nick jest zajęty")
     return user
 

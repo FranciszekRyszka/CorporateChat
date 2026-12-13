@@ -102,7 +102,7 @@ $("adminSetup").addEventListener("submit", async e => {
   }
   try {
     await api("POST", "/setup", {
-      setup_key: $("setupKey").value.trim(),
+      setup_key: $("setupKey").value.replace(/\s+/g, ""),  // klucz skopiowany z konsoli bywa z odstępami
       username: $("setupUsername").value.trim(),
       password: $("setupPassword").value,
     });

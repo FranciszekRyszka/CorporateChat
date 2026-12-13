@@ -40,8 +40,8 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | `tests/test_security_owasp.py` | 75 | `security` | Znaleziska z `owasp.md` (A01–A10) |
 | `tests/test_security_xss.py` | 82 | `security`, 4 × `browser` | Cross-Site Scripting (czat i panel administratora) |
 | `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
-| `tests/test_admin.py` | 43 | `security`, 2 × `browser` | Panel administratora |
-| **Razem** | **267** | | |
+| `tests/test_admin.py` | 45 | `security`, 2 × `browser` | Panel administratora |
+| **Razem** | **269** | | |
 
 Znaczniki są zarejestrowane w `pytest.ini`:
 
@@ -297,11 +297,11 @@ więc testy przeglądarkowe sprawdzają też zachowanie ciasteczek `SameSite` pr
 
 Test `wrong-audience` wykrył, że Authlib domyślnie nie sprawdza `aud` (opis w `owasp.md`, „Status naprawy”).
 
-## `test_admin.py` (43 testy) – panel administratora
+## `test_admin.py` (45 testów) – panel administratora
 
 | Grupa | Testy | Co sprawdzają |
 |---|---|---|
-| Klucz instalacyjny | `test_setup_key_is_shown_at_first_start`, `test_restart_replaces_unused_startup_key`, `test_no_setup_key_once_admin_exists`, `test_admin_key_command_prints_working_key` | Klucz na konsoli przy pierwszym starcie (a nie w logach i nie jawnie w bazie), nowy klucz po restarcie unieważnia stary, brak klucza, gdy administrator istnieje, polecenie `python main.py admin-key` (uruchamiane jako osobny proces) |
+| Klucz instalacyjny | `test_setup_key_is_shown_at_first_start`, `test_restart_keeps_earlier_startup_key_valid`, `test_setup_key_copied_with_whitespace_is_accepted`, `test_panel_keys_survive_first_admin_creation`, `test_no_setup_key_once_admin_exists`, `test_admin_key_command_prints_working_key` | Klucz na konsoli przy pierwszym starcie (a nie w logach i nie jawnie w bazie), klucz sprzed restartu nadal działa, a po założeniu konta klucze z konsoli wygasają (klucze z panelu – nie), klucz szesnastkowy i odporny na odstępy przy wklejaniu, brak klucza, gdy administrator istnieje, polecenie `python main.py admin-key` (uruchamiane jako osobny proces) |
 | Zakładanie konta | `test_setup_requires_valid_key` (×3), `test_setup_key_is_single_use`, `test_setup_key_expires`, `test_invalid_account_data_does_not_burn_key`, `test_setup_attempts_are_throttled`, `test_admin_session_cookie_is_protected` | Zły / pusty / zgadywany klucz, jednorazowość, wygaśnięcie, błędne dane nie zużywają klucza, limit prób, ciasteczko `Path=/admin; HttpOnly; SameSite=Strict` bez daty ważności |
 | Dostęp do panelu | `test_admin_api_requires_admin_session` (×7 endpointów × 5 prób), `test_admin_login_requires_admin_role`, `test_admin_login_is_throttled`, `test_admin_session_expires_after_inactivity`, `test_admin_session_has_absolute_limit`, `test_admin_logout_and_lost_role_end_access`, `test_admin_changes_require_same_origin`, `test_admin_panel_can_be_limited_to_networks`, `test_admin_page_is_served_with_security_headers` | Bez sesji, z sesją czatu (także samego administratora), z podrobionym nickiem i zmyślonym tokenem – zawsze `401`; ten sam komunikat dla złego hasła i braku roli; limit prób; wygaśnięcie po bezczynności i po 4 h; wylogowanie i odebranie roli; CSRF; `ADMIN_ALLOWED_NETWORKS` (`TestClient(client=("10.1.2.3", …))`); nagłówki strony |
 | Zalogowani użytkownicy | `test_logged_in_users_are_listed`, `test_sso_users_are_marked`, `test_admin_can_log_user_out_everywhere`, `test_new_admin_with_key_generated_in_panel` | Lista bez wygasłych sesji, liczba sesji, pokoje online, oznaczenie SSO; wylogowanie zamyka WebSocket (`4401`) i unieważnia sesję; klucz dla nowego administratora |
@@ -402,3 +402,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-12-13 | macOS 27.2.1 | 256 passed (w tym 10 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Powtórzenie hasła przy zakładaniu konta administratora: nowy test `test_admin_setup_requires_password_twice` (różne hasła – brak konta, klucz instalacyjny nadal ważny) |
 | 2026-12-13 | macOS 27.2.1 | 259 passed (w tym 13 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Komunikaty o regułach hasła z serwera: 3 nowe przypadki w `test_ui.py`, przypadek za krótkiego hasła w `test_admin_setup_requires_password_twice`. Na kopii ze starą walidacją przeglądarki 2 z 3 nowych przypadków zawodzą |
 | 2026-12-13 | macOS 27.2.1 | 267 passed (w tym 14 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Złożoność hasła: 7 nowych testów w `test_api.py`, przypadek słabego hasła i podpowiedź z regułami w `test_ui.py`; oczekiwane odpowiedzi `/auth/config` i `/admin/api/status` z polem `password_rules` |
+| 2026-12-13 | macOS 27.2.1 | 269 passed (w tym 14 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Klucz instalacyjny: drugie uruchomienie nie unieważnia klucza działającego serwera; `test_restart_replaces_unused_startup_key` zastąpiony przez `test_restart_keeps_earlier_startup_key_valid`, 2 nowe testy |

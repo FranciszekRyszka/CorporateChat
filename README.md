@@ -185,8 +185,11 @@ Adres: `/admin` (np. http://127.0.0.1:8000/admin).
 ========================================================================
 ```
 
-W `/admin` wpisz klucz, nick i hasło – powstaje konto administratora. Klucz działa raz; każdy kolejny start bez
-administratora unieważnia poprzedni klucz i wypisuje nowy. Klucz nie trafia do dziennika audytu (logi mogą iść do SIEM),
+W `/admin` wpisz klucz, nick i hasło – powstaje konto administratora. Klucz działa raz i jest ważny 24 h; każdy kolejny
+start bez administratora wypisuje nowy klucz, a wcześniejsze nadal działają (przeładowanie albo przypadkowe drugie
+uruchomienie nie unieważnia klucza, który właśnie przepisujesz). Po założeniu konta klucze z konsoli przestają działać.
+Klucz ma 48 znaków szesnastkowych (dwuklik w terminalu zaznacza go w całości); odstępy przy wklejaniu są pomijane.
+Klucz nie trafia do dziennika audytu (logi mogą iść do SIEM),
 a w bazie jest tylko jego skrót. Nowy klucz można też wygenerować na serwerze: `python main.py admin-key`
 (np. po utracie dostępu do wszystkich kont administratora) albo w panelu – dla kolejnego administratora.
 

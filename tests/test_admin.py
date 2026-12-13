@@ -89,14 +89,32 @@ def test_setup_key_is_shown_at_first_start(capfd, caplog, client):
     assert key not in stored
 
 
-def test_restart_replaces_unused_startup_key(capfd, client):
+def test_restart_keeps_earlier_startup_key_valid(capfd, client):
+    """Drugie uruchomienie (przeładowanie, proces kończący się błędem zajętego portu) nie unieważnia klucza,
+    który administrator przepisuje z konsoli działającego serwera. Po założeniu konta klucze z konsoli wygasają."""
     first = KEY_RE.search(capfd.readouterr().err).group(1)
     with TestClient(main.app):  # ponowne uruchomienie aplikacji
         pass
     second = KEY_RE.search(capfd.readouterr().err).group(1)
     assert first != second
-    assert setup_admin(client, key=first).status_code == 403
-    assert setup_admin(client, key=second).status_code == 201
+    assert setup_admin(client, key=first).status_code == 201
+    assert setup_admin(client, username="drugi", key=second).status_code == 403
+
+
+def test_setup_key_copied_with_whitespace_is_accepted(capfd, client):
+    key = KEY_RE.search(capfd.readouterr().err).group(1)
+    assert re.fullmatch(r"[0-9a-f]{48}", key)  # bez myślników: dwuklik w terminalu zaznacza cały klucz
+    assert setup_admin(client, key=f"  {key[:20]}\n{key[20:]} ").status_code == 201
+
+
+def test_panel_keys_survive_first_admin_creation(capfd, client):
+    """Klucz wygenerowany w panelu dla kolejnego administratora działa, mimo że klucze z konsoli wygasły."""
+    startup_key = KEY_RE.search(capfd.readouterr().err).group(1)
+    assert setup_admin(client, key=startup_key).status_code == 201
+    with SessionLocal() as db:
+        admin_id = db.query(User).filter_by(username="szef").one().id
+        panel_key = services.issue_admin_setup_key(db, created_by=admin_id)
+    assert setup_admin(client, username="drugi", key=panel_key).status_code == 201
 
 
 def test_no_setup_key_once_admin_exists(capfd, client):

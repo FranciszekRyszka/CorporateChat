@@ -45,6 +45,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 38 | 2026-12-13, 12:52 | „zrób commit i push” | Commit z powtórzeniem hasła w panelu administratora na `main` i push |
 | 39 | 2026-12-13, 13:09 | „Przy wprowadzaniu hasla dla nowego uzytkownika wyswietla sie tylko informacja o 12 znakach wymaganych…” | Przy zakładaniu konta znów widać komunikaty serwera o regułach hasła; podpowiedź zgodna z regułami |
 | 40 | 2026-12-13, 13:17 | „zrób commit, obecnie wymagane jest tylko co najmniej 12 znakow w hasle. Chcialbym, zeby wymagane haslo bylo skomplikowane, tj. co najmniej 2 duze litery, 2 cyfry, 2 znaki specjalne itd” | Commit `69cc19d`; hasło: po 2 wielkie i małe litery, cyfry i znaki specjalne; reguły w podpowiedzi podawane przez serwer |
+| 41 | 2026-12-13, 13:33 | „Chcialbym, zebys zweryfikowal dzialanie panelu admina. Chcialem utworzyc konto admina korzystajac z klucza instalacyjnego, ale otrzymalem komunikat, ze juz wygasl lub jest nieprawidlowy…” | Przyczyna odtworzona: drugie uruchomienie unieważniało klucz działającego serwera; naprawa i testy |
 
 ## Szczegóły
 
@@ -518,7 +519,27 @@ System: macOS.
   zaktualizowane oczekiwane odpowiedzi konfiguracji. Wynik: 267 passed, w tym 14 przeglądarkowych.
 - Dokumentacja: README, `naprawa.md`, `owasp.md`, `testing.md`.
 
+### 41. Klucz instalacyjny odrzucany po kilku minutach (2026-12-13, 13:33)
+
+System: macOS.
+
+- Weryfikacja: w lokalnej bazie był jeden ważny klucz startowy (do następnego dnia) i brak administratora. Pojedyncze
+  `python main.py` + klucz z konsoli + formularz w przeglądarce działało poprawnie.
+- Przyczyna (odtworzona): przy każdym starcie bez administratora serwer kasował wcześniejsze klucze startowe i wypisywał nowy.
+  Drugie uruchomienie aplikacji, gdy pierwsza już działa (np. ponowne „Run” w PyCharmie), kończy się błędem
+  „address already in use”, ale start aplikacji (z wymianą klucza w bazie) wykonuje się przed zajęciem portu –
+  klucz z konsoli działającego serwera przestawał działać: „Nieprawidłowy lub wygasły klucz instalacyjny”.
+  To samo przy każdym przeładowaniu w trybie `uvicorn --reload`.
+- Naprawa (`services.py`): start nie unieważnia wcześniejszych kluczy startowych – każdy działa raz, przez 24 h;
+  po założeniu konta administratora klucze z konsoli wygasają (klucze z panelu dla kolejnych administratorów zostają).
+  Klucz szesnastkowy (48 znaków, bez myślników, które przerywały zaznaczanie dwuklikiem w terminalu); odstępy
+  i znaki nowej linii przy wklejaniu są pomijane (serwer i `admin.js`).
+- Testy: zachowanie „restart unieważnia klucz” zastąpione testem `test_restart_keeps_earlier_startup_key_valid`,
+  nowe: klucz z odstępami, klucz z panelu po założeniu pierwszego konta. Wynik: 269 passed, w tym 14 przeglądarkowych.
+  Scenariusz z drugim uruchomieniem powtórzony na kopii projektu po naprawie – konto administratora powstaje.
+- README i `testing.md` zaktualizowane.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–40 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–41 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).
