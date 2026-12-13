@@ -37,6 +37,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 30 | 2026-11-29, 16:59 | „Jakich mechanizmów użyłes do naprawy tej aplikacji bazując na pliku owasp.md oraz testing.md. Chciałbym, żebys utworzyl plik naprawa.md…” | Plik `dokumentacja/naprawa.md`: mechanizmy naprawy w 9 warstwach, mapa znalezisko → mechanizm → test |
 | 31 | 2026-11-29, 17:03 | „zrób commit i push” | Commit z `naprawa.md` na `main` i push |
 | 32 | 2026-12-13, 12:11 | „Chciałbym, zebys dodal testy automatyczne aplikacji poprzez np. Playwright do Github Actions.” | Workflow `.github/workflows/tests.yml`: wszystkie testy (w tym 7 przeglądarkowych w Chromium) na Pythonie 3.12 i 3.15 oraz `pip-audit` |
+| 33 | 2026-12-13, 12:22 | „Testy przeszly, chcialbym, zebys sprawdzil ich rezultat. Przeszly pozytywnie.” | Weryfikacja pierwszego przebiegu GitHub Actions: 3/3 zadania zielone, 253 testy na obu wersjach Pythona, w tym 7 przeglądarkowych |
 
 ## Szczegóły
 
@@ -398,7 +399,26 @@ System: macOS.
 - `test-results/` w `.gitignore`; opis w `testing.md` (sekcja „Ciągła integracja”) i README.
 - Workflow nie był jeszcze uruchomiony na GitHubie – zmiany nie są wypchnięte.
 
+### 33. Sprawdzenie wyników GitHub Actions (2026-12-13, 12:22)
+
+System: macOS.
+
+Sprawdzony przebieg workflow **Testy** po pushu commita `56c49b3` (run 49103006798, 1 min 38 s), bez zmian w kodzie:
+
+| Zadanie | Wynik |
+|---|---|
+| Testy (Python 3.12.16) | 246 passed (bez przeglądarki) + 7 passed (Playwright, Chromium) |
+| Testy (Python 3.15.2) | 246 passed + 7 passed |
+| Audyt zależności (pip-audit) | No known vulnerabilities found |
+
+- Wszystkie 7 testów przeglądarkowych (panel administratora, 4 × XSS, 2 × SSO) wykonane, żaden nie został pominięty.
+- Artefakty z raportami JUnit zapisane; śladów Playwrighta brak, bo wszystkie testy się powiodły.
+- Pamięć podręczna przeglądarek była pusta (pierwsze uruchomienie) – Chromium pobrany; kolejne przebiegi użyją pamięci podręcznej.
+- 1 ostrzeżenie `DeprecationWarning` z biblioteki FastAPI (`opentelemetry._logs`). Lokalnie go nie ma: w CI zainstalowała się
+  nowsza wersja zależności pośredniej, której wersja nie jest przypięta (owasp.md A03-1, „Częściowo”). Na wyniki nie wpływa.
+- Wynik dopisany do historii uruchomień w `testing.md`.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25, 32 i 33 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).
