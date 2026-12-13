@@ -33,15 +33,15 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 |---|---|---|---|
 | `tests/conftest.py` | – | – | Tymczasowe bazy, fixture `client` (TestClient), `idp` (testowy dostawca OIDC), `live_server`, `browser`, `open_page`, helpery `as_user()`, `forged_identity()`, `session_cookie()` |
 | `tests/fake_idp.py` | – | – | Testowy dostawca OpenID Connect zamiast Keycloaka / Authentika |
-| `tests/test_api.py` | 15 | – | REST API, konta i sesje, reguły biznesowe, pokoje prywatne |
+| `tests/test_api.py` | 22 | – | REST API, konta i sesje, złożoność haseł, reguły biznesowe, pokoje prywatne |
 | `tests/test_databases.py` | 6 | – | Podział danych na `users.db` i `messages.db`, przechowywanie haseł i tokenów |
 | `tests/test_websocket.py` | 7 | – | Czat na żywo przez WebSocket |
-| `tests/test_ui.py` | 5 | 5 × `browser` | Interfejs czatu w przeglądarce: zakładanie konta z powtórzeniem hasła i komunikaty o regułach hasła |
+| `tests/test_ui.py` | 6 | 6 × `browser` | Interfejs czatu w przeglądarce: zakładanie konta z powtórzeniem hasła i komunikaty o regułach hasła |
 | `tests/test_security_owasp.py` | 75 | `security` | Znaleziska z `owasp.md` (A01–A10) |
 | `tests/test_security_xss.py` | 82 | `security`, 4 × `browser` | Cross-Site Scripting (czat i panel administratora) |
 | `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
 | `tests/test_admin.py` | 43 | `security`, 2 × `browser` | Panel administratora |
-| **Razem** | **259** | | |
+| **Razem** | **267** | | |
 
 Znaczniki są zarejestrowane w `pytest.ini`:
 
@@ -74,7 +74,8 @@ Aplikacja ustala tożsamość wyłącznie z sesji (owasp.md A07-1), więc testy 
 ## Testy funkcjonalne
 
 **`test_api.py`** – strona główna i pliki `static/`, pokoje domyślne, rejestracja (z zalogowaniem), logowanie i wylogowanie,
-niepoprawne i zastrzeżone nicki, zasady haseł, tworzenie pokoju i jego walidacja, uprawnienia do usuwania pokoju,
+niepoprawne i zastrzeżone nicki, zasady haseł (długość, hasło inne niż nick, po 2 wielkie i małe litery, cyfry i znaki
+specjalne – komunikat mówi, czego brakuje; polskie litery się liczą, spacja nie), tworzenie pokoju i jego walidacja, uprawnienia do usuwania pokoju,
 pisanie tylko przez członków, walidacja wiadomości, wiadomości wielowierszowe i emoji złożone, stronicowanie historii,
 uprawnienia do usuwania wiadomości, pokój prywatny i zaproszenie.
 
@@ -322,7 +323,7 @@ i ręcznie (zakładka **Actions** → **Testy** → **Run workflow**).
 
 Szczegóły:
 
-- `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 13 testów przeglądarkowych.
+- `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 14 testów przeglądarkowych.
 - Artefakt `wyniki-testow-python-<wersja>` (14 dni): raporty JUnit obu kroków i ślady Playwrighta z nieudanych testów
   (do obejrzenia w https://trace.playwright.dev).
 - Bezpieczeństwo potoku: uprawnienia tylko do odczytu (`contents: read`), akcje przypięte do pełnych SHA commitów,
@@ -400,3 +401,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-12-13 | macOS 27.2.1 | 255 passed (w tym 9 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Powtórzenie hasła przy zakładaniu konta: 2 nowe testy w `test_ui.py`; poprawione liczby w tabeli „Struktura” (`test_databases.py` ma 6 testów) |
 | 2026-12-13 | macOS 27.2.1 | 256 passed (w tym 10 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Powtórzenie hasła przy zakładaniu konta administratora: nowy test `test_admin_setup_requires_password_twice` (różne hasła – brak konta, klucz instalacyjny nadal ważny) |
 | 2026-12-13 | macOS 27.2.1 | 259 passed (w tym 13 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Komunikaty o regułach hasła z serwera: 3 nowe przypadki w `test_ui.py`, przypadek za krótkiego hasła w `test_admin_setup_requires_password_twice`. Na kopii ze starą walidacją przeglądarki 2 z 3 nowych przypadków zawodzą |
+| 2026-12-13 | macOS 27.2.1 | 267 passed (w tym 14 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Złożoność hasła: 7 nowych testów w `test_api.py`, przypadek słabego hasła i podpowiedź z regułami w `test_ui.py`; oczekiwane odpowiedzi `/auth/config` i `/admin/api/status` z polem `password_rules` |

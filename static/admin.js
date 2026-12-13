@@ -63,7 +63,12 @@ async function showAuth(message) {
   $("panel").classList.add("hidden");
   $("adminAuth").classList.remove("hidden");
   let setupRequired = false;
-  try { setupRequired = (await api("GET", "/status")).setup_required; } catch (_) { /* zostaje logowanie */ }
+  try {
+    const status = await api("GET", "/status");
+    setupRequired = status.setup_required;
+    // Reguły hasła podaje serwer – podpowiedź jest zgodna z tym, co sprawdza services.py.
+    $("setupPasswordHint").textContent = status.password_rules ? `Hasło: ${status.password_rules}; inne niż nick.` : "";
+  } catch (_) { /* zostaje logowanie */ }
   showForm(setupRequired ? "setup" : "login");
   $("showLogin").classList.toggle("hidden", setupRequired);
   if (setupRequired) {

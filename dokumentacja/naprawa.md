@@ -35,7 +35,7 @@ wpisać dowolny nick w nagłówek `X-Username` – z tego jednego błędu wynika
 
 | Mechanizm | Jak działa | Gdzie |
 |---|---|---|
-| Hasła Argon2id | Hash z losową solą, jawny profil RFC 9106 „low memory” (64 MiB, t=3, p=4). Hash ze starszymi parametrami jest przeliczany przy najbliższym logowaniu. Hasło 12–128 znaków, inne niż nick | `security.py` (`hash_password`, `verify_password`, `password_needs_rehash`), `services.py` (`validate_password`, `authenticate`) |
+| Hasła Argon2id | Hash z losową solą, jawny profil RFC 9106 „low memory” (64 MiB, t=3, p=4). Hash ze starszymi parametrami jest przeliczany przy najbliższym logowaniu. Hasło 12–128 znaków, w tym co najmniej 2 wielkie litery, 2 małe litery, 2 cyfry i 2 znaki specjalne, inne niż nick (`services.validate_password`) | `security.py` (`hash_password`, `verify_password`, `password_needs_rehash`), `services.py` (`validate_password`, `authenticate`) |
 | Brak enumeracji kont | Ten sam komunikat dla złego nicku i złego hasła; dla nieistniejącego konta liczony jest hash „na niby”, więc czas odpowiedzi jest podobny | `security.py` (`_DUMMY_HASH`), `services.py` (`authenticate`) |
 | Sesja w ciasteczku | Losowy token (`secrets.token_urlsafe(32)`), ciasteczko `HttpOnly` (niedostępne dla JS – XSS nie wykradnie sesji), `SameSite=Strict`, `Secure` przez HTTPS; nowy token przy każdym logowaniu (brak session fixation); wygasanie po 12 h | `main.py` (`set_session_cookie`), `services.py` (`create_session`) |
 | Skrót tokenu w bazie | W bazie tylko SHA-256 tokenu sesji i kluczy jednorazowych – wyciek bazy nie daje gotowych sesji | `security.py` (`hash_token`), `models.py` |

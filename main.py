@@ -504,9 +504,9 @@ def require_local_login() -> None:
 
 @app.get("/auth/config")
 def auth_config():
-    """Dostępne sposoby logowania – dla ekranu logowania."""
+    """Dostępne sposoby logowania i reguły hasła dla nowych kont – dla ekranu logowania."""
     provider = {"name": sso.settings.provider_name, "login_url": "/auth/sso/login"} if sso.enabled else None
-    return {"local_login": login_settings.local_login, "sso": provider}
+    return {"local_login": login_settings.local_login, "sso": provider, "password_rules": services.PASSWORD_RULES}
 
 
 @app.post("/users", response_model=UserOut, status_code=201)
@@ -733,8 +733,8 @@ admin_api = APIRouter(prefix="/admin/api", dependencies=[Depends(admin_network_g
 
 @admin_api.get("/status")
 def admin_status(db: Session = Depends(get_db)):
-    """Czy trzeba założyć pierwsze konto administratora (ekran z polem na klucz instalacyjny)."""
-    return {"setup_required": not services.admin_exists(db)}
+    """Czy trzeba założyć pierwsze konto administratora (ekran z polem na klucz instalacyjny) i reguły hasła."""
+    return {"setup_required": not services.admin_exists(db), "password_rules": services.PASSWORD_RULES}
 
 
 @admin_api.post("/setup", status_code=201)

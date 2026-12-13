@@ -80,9 +80,9 @@ def test_setup_key_is_shown_at_first_start(capfd, caplog, client):
     output = capfd.readouterr().err
     assert "Klucz instalacyjny administratora" in output
     key = KEY_RE.search(output).group(1)
-    assert client.get("/admin/api/status").json() == {"setup_required": True}
+    assert client.get("/admin/api/status").json() == {"setup_required": True, "password_rules": services.PASSWORD_RULES}
     assert setup_admin(client, key=key).status_code == 201
-    assert client.get("/admin/api/status").json() == {"setup_required": False}
+    assert client.get("/admin/api/status").json()["setup_required"] is False
     assert key not in " ".join(r.getMessage() for r in caplog.records)  # klucz nie trafia do logów (SIEM)
     with users_engine.connect() as conn:
         stored = conn.execute(text("SELECT key_hash FROM admin_setup_keys")).scalars().all()

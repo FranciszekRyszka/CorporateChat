@@ -34,6 +34,17 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 ROOM_NAME_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 MIN_PASSWORD = 12
 MAX_PASSWORD = 128
+# Złożoność hasła: z każdego rodzaju znaków co najmniej MIN_PER_CHARACTER_KIND.
+# Litery liczą się także polskie (Ą, ź); spacja nie jest znakiem specjalnym.
+MIN_PER_CHARACTER_KIND = 2
+PASSWORD_CHARACTER_KINDS = (
+    ("wielkich liter", str.isupper),
+    ("małych liter", str.islower),
+    ("cyfr", str.isdecimal),
+    ("znaków specjalnych", lambda char: not char.isalnum() and not char.isspace()),
+)
+PASSWORD_RULES = (f"od {MIN_PASSWORD} do {MAX_PASSWORD} znaków, w tym co najmniej 2 wielkie litery, 2 małe litery, "
+                  "2 cyfry i 2 znaki specjalne (np. ! ? # - _)")
 MAX_DESCRIPTION = 200
 MAX_MESSAGE = 2000
 DEFAULT_HISTORY = 50
@@ -109,11 +120,16 @@ def normalize_room_name(name: str | None) -> str:
 
 
 def validate_password(password: str | None, username: str) -> str:
+    """Reguły hasła dla wszystkich nowych kont (czat i administrator). Komunikat mówi, czego brakuje."""
     password = password or ""
     if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
         raise ValidationError(f"Hasło musi mieć od {MIN_PASSWORD} do {MAX_PASSWORD} znaków")
     if password.strip().lower() == username.lower():
         raise ValidationError("Hasło nie może być takie samo jak nick")
+    missing = [name for name, is_kind in PASSWORD_CHARACTER_KINDS
+               if sum(1 for char in password if is_kind(char)) < MIN_PER_CHARACTER_KIND]
+    if missing:
+        raise ValidationError(f"Za słabe hasło – za mało {', '.join(missing)}. Wymagane: {PASSWORD_RULES}")
     return password
 
 

@@ -16,6 +16,7 @@ from joserfc.jwk import RSAKey
 import main
 import oidc
 import security
+import services
 from conftest import TEST_PASSWORD, as_user
 from fake_idp import CLIENT_ID
 from database import SessionLocal
@@ -53,6 +54,7 @@ def test_login_options_are_published(client):
     assert client.get("/auth/config").json() == {
         "local_login": True,
         "sso": {"name": "Keycloak", "login_url": "/auth/sso/login"},
+        "password_rules": services.PASSWORD_RULES,
     }
 
 

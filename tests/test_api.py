@@ -1,3 +1,5 @@
+import pytest
+
 from conftest import TEST_PASSWORD, as_user
 
 
@@ -56,6 +58,28 @@ def test_password_rules(client):
     assert register(client, "ala", "krotkie").status_code == 422
     assert register(client, "ala", "x" * 129).status_code == 422
     assert register(client, "dlugi.nick.ala", "Dlugi.Nick.Ala").status_code == 422  # hasło = nick
+
+
+@pytest.mark.parametrize(
+    ("password", "missing"),
+    [
+        ("dlugiehaslomalymi", "wielkich liter, cyfr, znaków specjalnych"),
+        ("Jedna-wielka-12", "wielkich liter"),
+        ("WIELKIE-LITERY-12", "małych liter"),
+        ("Tylko-Jedna-Cyfra1", "cyfr"),
+        ("BezZnakow1234ab", "znaków specjalnych"),
+        ("Spacje To Nie Znaki 12", "znaków specjalnych"),  # spacja nie jest znakiem specjalnym
+    ],
+    ids=["same-male", "jedna-wielka", "bez-malych", "jedna-cyfra", "bez-specjalnych", "spacje"],
+)
+def test_password_complexity_is_required(client, password, missing):
+    res = register(client, "ala", password)
+    assert res.status_code == 422
+    assert res.json()["detail"].startswith(f"Za słabe hasło – za mało {missing}.")
+
+
+def test_complex_password_with_polish_letters_is_accepted(client):
+    assert register(client, "ala", "ŻółwieŻyją-12!").status_code == 201
 
 
 def test_create_room(client):

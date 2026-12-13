@@ -20,7 +20,7 @@ Wersja po audycie bezpieczeństwa: luki z raportu `dokumentacja/owasp.md` są na
 ## Reguły biznesowe
 
 - **Konto**: nick 1-32 znaki (litery, cyfry, `.`, `-`, `_`), unikalny bez względu na wielkość liter (`Ala` = `ala`).
-  Hasło 12-128 znaków, inne niż nick. Nick `system` jest zarezerwowany.
+  Hasło 12–128 znaków, w tym co najmniej 2 wielkie litery, 2 małe litery, 2 cyfry i 2 znaki specjalne, inne niż nick (spacja nie liczy się jako znak specjalny). Nick `system` jest zarezerwowany.
 - **Sesja**: po rejestracji lub logowaniu; ważna 12 godzin (`SESSION_TTL_HOURS`), kończy się wylogowaniem.
   Tożsamość pochodzi wyłącznie z sesji – nick podany przez klienta nie ma znaczenia.
 - **Pokój**: nazwa 1-32 znaki (małe litery, cyfry, `-`, `_`), unikalna; opis do 200 znaków. Twórca zostaje właścicielem i członkiem.

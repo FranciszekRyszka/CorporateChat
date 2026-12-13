@@ -44,6 +44,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 37 | 2026-12-13, 12:50 | „dodaj powtórzenie hasła także w panelu administratora” | Pole „Powtórz hasło” przy zakładaniu konta administratora; test przeglądarkowy |
 | 38 | 2026-12-13, 12:52 | „zrób commit i push” | Commit z powtórzeniem hasła w panelu administratora na `main` i push |
 | 39 | 2026-12-13, 13:09 | „Przy wprowadzaniu hasla dla nowego uzytkownika wyswietla sie tylko informacja o 12 znakach wymaganych…” | Przy zakładaniu konta znów widać komunikaty serwera o regułach hasła; podpowiedź zgodna z regułami |
+| 40 | 2026-12-13, 13:17 | „zrób commit, obecnie wymagane jest tylko co najmniej 12 znakow w hasle. Chcialbym, zeby wymagane haslo bylo skomplikowane, tj. co najmniej 2 duze litery, 2 cyfry, 2 znaki specjalne itd” | Commit `69cc19d`; hasło: po 2 wielkie i małe litery, cyfry i znaki specjalne; reguły w podpowiedzi podawane przez serwer |
 
 ## Szczegóły
 
@@ -500,7 +501,24 @@ System: macOS.
 - Testy: 3 nowe przypadki w `test_ui.py` (za krótkie, puste, takie jak nick), przypadek za krótkiego hasła w teście zakładania
   konta administratora. Wynik: 259 passed, w tym 13 przeglądarkowych; na kopii ze starą walidacją przeglądarki nowe testy zawodzą.
 
+### 40. Złożoność hasła (2026-12-13, 13:17)
+
+System: macOS.
+
+- Najpierw commit `69cc19d` „Komunikaty serwera o regułach hasła przy zakładaniu konta” (zmiany z promptu 39), bez pusha.
+- `services.validate_password` (konta w czacie i konto administratora): 12–128 znaków, inne niż nick, a do tego co najmniej
+  2 wielkie litery, 2 małe litery, 2 cyfry i 2 znaki specjalne („itd.” z promptu przyjęte jako małe litery). Polskie litery
+  (Ą, ź) liczą się jako litery, spacja nie jest znakiem specjalnym.
+- Komunikat zaczyna się od tego, czego brakuje, np. „Za słabe hasło – za mało wielkich liter, cyfr. Wymagane: …”.
+- Reguły są w jednym miejscu (`services.PASSWORD_RULES`): serwer podaje je w `/auth/config` i `/admin/api/status`,
+  a formularze wyświetlają je w podpowiedzi przy zakładaniu konta – podpowiedź nie rozjedzie się z mechanizmem.
+  W trybie logowania podpowiedź o hasłach jest ukryta.
+- Istniejące konta ze słabszymi hasłami logują się jak dotąd – reguły dotyczą nowych haseł.
+- Testy: 7 nowych w `test_api.py` (każdy brakujący rodzaj znaków, spacje, polskie litery), słabe hasło i podpowiedź w `test_ui.py`,
+  zaktualizowane oczekiwane odpowiedzi konfiguracji. Wynik: 267 passed, w tym 14 przeglądarkowych.
+- Dokumentacja: README, `naprawa.md`, `owasp.md`, `testing.md`.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–39 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–40 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

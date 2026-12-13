@@ -12,6 +12,8 @@ const plural = (n, one, few, many) =>
 const timeOnly = iso => new Date(iso).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"});
 const fullDate = iso => new Date(iso).toLocaleString("pl-PL", {dateStyle: "long", timeStyle: "medium"});
 let me = null, ws = null, current = null, rooms = [], oldestId = null;
+// Reguły hasła podaje serwer (/auth/config) – podpowiedź jest zawsze zgodna z tym, co sprawdza services.py.
+let passwordRules = null;
 
 class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -87,6 +89,7 @@ async function setupLoginOptions() {
   $("ssoBtn").classList.toggle("hidden", !config.sso);
   $("ssoSeparator").classList.toggle("hidden", !(config.sso && config.local_login));
   if (config.sso) $("ssoName").textContent = config.sso.name;
+  passwordRules = config.password_rules || null;
 }
 
 // Powrót z nieudanego logowania SSO: serwer przekazuje tylko stały kod, komunikat jest tutaj.
@@ -105,8 +108,9 @@ function setAuthMode(mode) {
   $("password2").required = register;
   $("password2").value = "";
   $("password").autocomplete = register ? "new-password" : "current-password";
-  // Te same reguły co w services.validate_password; przy błędzie wyświetla się komunikat serwera.
-  $("passwordHint").textContent = register ? "Hasło: od 12 do 128 znaków, inne niż nick." : "Nowe konto: hasło od 12 do 128 znaków.";
+  // Przy błędzie wyświetla się komunikat serwera, który mówi też, czego w haśle brakuje.
+  $("passwordHint").textContent = passwordRules ? `Hasło: ${passwordRules}; inne niż nick.` : "";
+  $("passwordHint").classList.toggle("hidden", !register || !passwordRules);
   $("loginBtn").classList.toggle("hidden", register);
   $("registerBtn").classList.toggle("hidden", register);
   $("createBtn").classList.toggle("hidden", !register);
