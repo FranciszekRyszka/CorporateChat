@@ -8,9 +8,10 @@
 <script src="/static/app.js" defer></script>
 </head>
 <body>
-<section id="auth" class="hidden">
+<section id="auth" class="entrance hidden">
   <div class="card">
-    <h1>CorporateChat</h1>
+    <h1 class="brand">CorporateChat</h1>
+    <p class="tagline">Czat zespołów projektowych</p>
     <a id="ssoBtn" class="sso hidden" href="/auth/sso/login">Zaloguj przez <span id="ssoName">SSO</span></a>
     <p id="ssoSeparator" class="separator hidden">albo nickiem i hasłem</p>
     <form id="authForm" class="hidden">
@@ -30,38 +31,50 @@
 
 <div id="app" class="hidden">
   <aside>
-    <h1>CorporateChat</h1>
-    <div class="me"><span id="me"></span><button id="logoutBtn" type="button" class="link">Wyloguj</button></div>
-    <span class="label">Pokoje</span>
-    <ul id="rooms"></ul>
-    <form id="newRoom">
-      <label for="roomName">Nowy pokój</label>
-      <input id="roomName" placeholder="nazwa-pokoju" maxlength="32">
-      <textarea id="roomDesc" placeholder="Opis (opcjonalnie)" maxlength="200"></textarea>
-      <label class="check"><input id="roomPrivate" type="checkbox"> Prywatny (tylko z zaproszenia)</label>
-      <button>+ Utwórz pokój</button>
-    </form>
+    <p class="brand">CorporateChat</p>
+    <h2 class="label" id="roomsLabel">Pokoje</h2>
+    <ul id="rooms" aria-labelledby="roomsLabel"></ul>
+    <details class="new-room">
+      <summary>Nowy pokój</summary>
+      <form id="newRoom">
+        <label for="roomName">Nazwa</label>
+        <input id="roomName" placeholder="np. migracja-crm" maxlength="32" autocomplete="off">
+        <label for="roomDesc">Opis</label>
+        <textarea id="roomDesc" placeholder="Czym zajmuje się zespół (opcjonalnie)" maxlength="200"></textarea>
+        <label class="check"><input id="roomPrivate" type="checkbox"> Prywatny – tylko na zaproszenie</label>
+        <button>Utwórz pokój</button>
+      </form>
+    </details>
+    <div class="me band"><span id="me"></span><button id="logoutBtn" type="button" class="link">Wyloguj</button></div>
   </aside>
   <main>
     <header>
-      <div class="titles"><div id="title">Wybierz pokój</div><div id="desc"></div></div>
-      <button id="toggleMembers" class="hidden">Członkowie</button>
-      <button id="deleteRoom" class="danger hidden">Usuń pokój</button>
+      <button id="roomsToggle" type="button" class="secondary rooms-toggle" aria-controls="rooms">Pokoje</button>
+      <div class="titles plate">
+        <div id="title">Wybierz pokój</div>
+        <div id="desc"></div>
+        <div id="roomInfo"></div>
+      </div>
+      <div class="actions">
+        <button id="toggleMembers" class="secondary hidden" aria-controls="members">Członkowie</button>
+        <button id="deleteRoom" class="danger hidden">Usuń pokój</button>
+      </div>
     </header>
     <div class="content">
-      <div id="messages"></div>
+      <div id="messages" role="log" aria-label="Wiadomości"></div>
       <div id="members" class="hidden">
         <h2>Członkowie</h2>
         <ul id="memberList"></ul>
         <form id="inviteForm" class="hidden">
-          <label for="inviteName">Dodaj osobę</label>
-          <input id="inviteName" placeholder="nick" maxlength="32">
+          <label for="inviteName">Dodaj osobę do pokoju</label>
+          <input id="inviteName" placeholder="nick" maxlength="32" autocomplete="off">
           <button>Dodaj</button>
         </form>
       </div>
     </div>
-    <form id="send">
-      <input id="text" placeholder="Napisz wiadomość..." autocomplete="off" maxlength="2000" disabled>
+    <form id="send" class="band">
+      <label for="text" class="visually-hidden">Wiadomość</label>
+      <input id="text" placeholder="Napisz wiadomość…" autocomplete="off" maxlength="2000" disabled>
       <button disabled id="sendBtn">Wyślij</button>
     </form>
   </main>

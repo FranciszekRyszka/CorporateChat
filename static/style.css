@@ -1,72 +1,220 @@
+/* CorporateChat – wygląd.
+   Motyw: korytarz polskiego biurowca. Pokoje to drzwi z tabliczkami, a przez dół ekranu biegnie lamperia –
+   pas olejnej farby z ciemną linią odcięcia. Lamperia jest jedynym mocnym akcentem; reszta jest cicha.
+   Czcionki: Overpass (krój z rodziny oznakowania drogowego) i Overpass Mono do godzin i nazw technicznych,
+   serwowane lokalnie (CSP pozwala tylko na zasoby z tego serwera). Licencja: static/fonts/OFL.txt. */
+
+@font-face {
+  font-family: "Overpass";
+  src: url("/static/fonts/overpass-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+                 U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Overpass";
+  src: url("/static/fonts/overpass-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 100 900; font-style: normal; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+                 U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Overpass Mono";
+  src: url("/static/fonts/overpass-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 700; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+                 U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Overpass Mono";
+  src: url("/static/fonts/overpass-mono-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 300 700; font-style: normal; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+                 U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  --sciana: #eceee9;      /* ściana korytarza: tło */
+  --korytarz: #e1e5df;    /* pasek boczny, odrobinę ciemniejszy */
+  --tynk: #f7f8f5;        /* pola formularzy, panele */
+  --grafit: #1c2321;      /* tekst */
+  --szary: #57625d;       /* tekst drugoplanowy */
+  --linia: #c9cfc8;       /* cienkie podziały */
+  --aluminium: #d5dad3;   /* tabliczka */
+  --aluminium-brzeg: #a7aea6;
+  --lamperia: #2e5b4e;    /* olejna zieleń */
+  --pasek: #17332b;       /* linia odcięcia lamperii */
+  --lampka: #e39b2d;      /* „ktoś jest w pokoju” */
+  --alarm: #a3342a;
+
+  --band: 4.5rem;         /* wysokość lamperii – ta sama w obu kolumnach, żeby linia była ciągła */
+  --sans: "Overpass", "Segoe UI", system-ui, sans-serif;
+  --mono: "Overpass Mono", ui-monospace, "Cascadia Mono", Menlo, monospace;
+}
+
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; height: 100vh; background: #f4f5f7; color: #111827; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 400 15px/1.5 var(--sans); color: var(--grafit); background: var(--sciana); }
 .hidden { display: none !important; }
-button { font: inherit; cursor: pointer; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -0.01em; }
+code, kbd { font-family: var(--mono); font-size: 0.85em; }
 
-/* Logowanie */
-#auth { height: 100vh; display: flex; align-items: center; justify-content: center; }
-.card { width: 320px; background: #fff; padding: 24px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0, 0, 0, .1);
-        display: flex; flex-direction: column; gap: 6px; }
-.card h1 { margin: 0 0 12px; font-size: 20px; }
-.card form { display: flex; flex-direction: column; gap: 6px; }
-.card label { font-size: 13px; color: #4b5563; }
-.card .sso { display: block; text-align: center; padding: 10px; border-radius: 4px; background: #111827; color: #fff;
-             text-decoration: none; }
-.card .sso:hover { background: #374151; }
-.card .separator { text-align: center; font-size: 12px; color: #6b7280; margin: 8px 0 0; }
-.card input { padding: 8px; border: 1px solid #d1d5db; border-radius: 4px; font: inherit; }
-.card .hint { font-size: 12px; color: #6b7280; margin: 4px 0 0; }
-.card .buttons { display: flex; gap: 8px; margin-top: 8px; }
-.card button { flex: 1; padding: 8px; border-radius: 4px; border: none; background: #2563eb; color: #fff; }
-.card button.secondary { background: #e5e7eb; color: #111827; }
-.error { color: #b91c1c; font-size: 13px; min-height: 1em; margin: 4px 0 0; }
+:focus-visible { outline: 2px solid var(--lamperia); outline-offset: 2px; }
+.band :focus-visible { outline-color: var(--lampka); }
 
-/* Czat */
-#app { display: flex; height: 100vh; }
-aside { width: 260px; background: #1f2937; color: #e5e7eb; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-aside h1 { font-size: 18px; margin: 0; }
-aside input, aside textarea, aside button { width: 100%; padding: 6px 8px; border-radius: 4px; border: none; font: inherit; }
-aside textarea { resize: vertical; min-height: 40px; margin-top: 6px; }
-aside button { background: #2563eb; color: #fff; margin-top: 6px; }
-aside label, aside .label { font-size: 12px; color: #9ca3af; }
-aside .check { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
-aside .check input { width: auto; }
-.me { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
-.me button.link { width: auto; background: none; color: #93c5fd; padding: 0; margin: 0; }
-#rooms { list-style: none; padding: 0; margin: 0; flex: 1; overflow-y: auto; }
-#rooms li { padding: 6px 8px; border-radius: 4px; cursor: pointer; }
-#rooms li:hover { background: #374151; }
-#rooms li.active { background: #2563eb; }
-#rooms .row { display: flex; justify-content: space-between; gap: 8px; }
-#rooms .meta { font-size: 11px; color: #9ca3af; }
-#rooms li.active .meta { color: #dbeafe; }
-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-header { padding: 12px 16px; background: #fff; border-bottom: 1px solid #ddd; display: flex; align-items: center; gap: 12px; }
-header .titles { flex: 1; min-width: 0; }
-header #title { font-weight: 600; }
-header #desc { font-size: 12px; color: #6b7280; }
-header button { padding: 6px 10px; border-radius: 4px; border: 1px solid #d1d5db; background: #fff; }
-header button.danger { border-color: #fca5a5; color: #b91c1c; }
+/* --- Kontrolki ------------------------------------------------------------------------------------ */
+
+button { font: inherit; font-weight: 600; cursor: pointer; border-radius: 3px; padding: 0.45rem 0.9rem;
+         border: 1px solid var(--lamperia); background: var(--lamperia); color: #fff; }
+button:hover { background: var(--pasek); border-color: var(--pasek); }
+button:disabled { cursor: default; opacity: 0.45; }
+button:disabled:hover { background: var(--lamperia); border-color: var(--lamperia); }
+button.secondary { background: transparent; color: var(--grafit); border-color: var(--aluminium-brzeg); }
+button.secondary:hover { background: var(--aluminium); border-color: var(--aluminium-brzeg); }
+button.danger { background: transparent; color: var(--alarm); border-color: currentColor; }
+button.danger:hover { background: var(--alarm); border-color: var(--alarm); color: #fff; }
+button.link { background: none; border: none; padding: 0; color: inherit; text-decoration: underline;
+              text-underline-offset: 3px; font-weight: 400; }
+button.link:hover { background: none; text-decoration-thickness: 2px; }
+
+input, textarea { font: inherit; color: var(--grafit); background: var(--tynk); border: 1px solid var(--aluminium-brzeg);
+                  border-radius: 3px; padding: 0.5rem 0.6rem; width: 100%; }
+input::placeholder, textarea::placeholder { color: #7d8781; }
+input:focus-visible, textarea:focus-visible { outline-offset: 0; }
+textarea { resize: vertical; min-height: 4rem; }
+label { font-size: 0.85rem; font-weight: 600; }
+.check { display: flex; align-items: center; gap: 0.5rem; font-weight: 400; }
+.check input { width: auto; accent-color: var(--lamperia); }
+
+.hint { font-size: 0.82rem; color: var(--szary); margin: 0.15rem 0; }
+.error { color: var(--alarm); font-size: 0.88rem; min-height: 1.3em; margin: 0.4rem 0 0; }
+.error:empty { min-height: 0; margin: 0; }
+
+/* Tabliczka na drzwiach: anodowane aluminium */
+.plate { background: linear-gradient(180deg, #dfe3dd, var(--aluminium)); border: 1px solid var(--aluminium-brzeg);
+         border-radius: 3px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 0 rgba(23, 51, 43, 0.08); }
+
+/* Lamperia: pas z linią odcięcia */
+.band { background: var(--lamperia); border-top: 3px solid var(--pasek); color: #e8efe9; }
+
+.brand { font-weight: 800; font-size: 0.8rem; letter-spacing: 0.14em; text-transform: uppercase; margin: 0; }
+
+/* --- Wejście (logowanie do czatu i panelu) -------------------------------------------------------- */
+
+.entrance { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+            padding: 2rem 1rem calc(26vh + 2rem); position: relative; }
+.entrance::after { content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: 26vh;
+                   background: var(--lamperia); border-top: 3px solid var(--pasek); z-index: 0; }
+.card { position: relative; z-index: 1; width: min(100%, 22rem); display: flex; flex-direction: column; gap: 0.4rem; }
+.card h1.brand { font-size: 0.85rem; }
+.card .tagline { font-size: 1.6rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; margin: 0.2rem 0 1.4rem; }
+.card form { display: flex; flex-direction: column; gap: 0.4rem; }
+.card label { margin-top: 0.3rem; }
+.card .buttons { display: flex; gap: 0.5rem; margin-top: 0.8rem; }
+.card .buttons button { flex: 1; padding: 0.6rem; }
+.card .sso { display: block; text-align: center; padding: 0.65rem; border-radius: 3px; background: var(--grafit); color: #fff;
+             text-decoration: none; font-weight: 600; }
+.card .sso:hover { background: var(--pasek); }
+.card .separator { display: flex; align-items: center; gap: 0.75rem; font-size: 0.82rem; color: var(--szary); margin: 1rem 0 0.2rem; }
+.card .separator::before, .card .separator::after { content: ""; flex: 1; border-top: 1px solid var(--linia); }
+
+/* --- Czat ----------------------------------------------------------------------------------------- */
+
+#app { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); height: 100vh; height: 100dvh; }
+
+aside { background: var(--korytarz); border-right: 1px solid var(--linia); display: flex; flex-direction: column; min-height: 0; }
+aside > .brand { padding: 1.1rem 1.25rem 0.9rem; color: var(--lamperia); }
+aside .label { font-size: 0.8rem; font-weight: 600; color: var(--szary); padding: 0 1.25rem 0.4rem; }
+
+#rooms { list-style: none; margin: 0; padding: 0 0.75rem; flex: 1; overflow-y: auto; }
+#rooms li { padding: 0.5rem 0.6rem; margin-bottom: 2px; border: 1px solid transparent; border-radius: 3px; cursor: pointer; }
+#rooms li:hover { background: rgba(255, 255, 255, 0.45); }
+#rooms li.active { background: linear-gradient(180deg, #dfe3dd, var(--aluminium)); border-color: var(--aluminium-brzeg);
+                   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7); }
+#rooms .room-head { display: flex; align-items: baseline; gap: 0.4rem; }
+#rooms .room-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#rooms .room-desc { font-size: 0.8rem; color: var(--szary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { font-family: var(--mono); font-size: 0.68rem; text-transform: lowercase; color: var(--szary);
+       border: 1px solid var(--aluminium-brzeg); border-radius: 2px; padding: 0 0.25rem; line-height: 1.4; }
+.lamp { margin-left: auto; font-family: var(--mono); font-size: 0.75rem; color: var(--grafit); white-space: nowrap;
+        display: inline-flex; align-items: center; gap: 0.3rem; }
+.lamp::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--lampka);
+                box-shadow: 0 0 0 2px rgba(227, 155, 45, 0.25); }
+
+details.new-room { padding: 0.6rem 1.25rem 0.9rem; border-top: 1px solid var(--linia); }
+details.new-room summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+details.new-room form { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.6rem; }
+details.new-room button { margin-top: 0.4rem; }
+
+.me { height: var(--band); flex: none; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+      padding: 0 1.25rem; }
+#me { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+header { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.5rem; border-bottom: 1px solid var(--linia); }
+header .titles { padding: 0.55rem 0.9rem 0.5rem; min-width: 0; max-width: 42rem; }
+#title { font-size: 1.3rem; font-weight: 750; letter-spacing: -0.015em; line-height: 1.2; overflow-wrap: anywhere; }
+#desc { font-size: 0.88rem; color: var(--grafit); }
+#desc:empty, #roomInfo:empty { display: none; }
+#roomInfo { font-family: var(--mono); font-size: 0.72rem; color: var(--szary); margin-top: 0.15rem; }
+header .actions { margin-left: auto; display: flex; gap: 0.5rem; flex: none; }
+.rooms-toggle { display: none; }
+
 .content { flex: 1; display: flex; min-height: 0; }
-#messages { flex: 1; overflow-y: auto; padding: 16px; }
-#members { width: 220px; background: #fff; border-left: 1px solid #ddd; padding: 12px; overflow-y: auto; font-size: 14px; }
-#members h2 { font-size: 13px; color: #6b7280; margin: 0 0 8px; }
-#members ul { list-style: none; padding: 0; margin: 0 0 12px; }
-#members li { padding: 3px 0; }
-#inviteForm { display: flex; flex-direction: column; gap: 4px; }
-#inviteForm label { font-size: 12px; color: #6b7280; }
-#inviteForm input { padding: 6px; border: 1px solid #d1d5db; border-radius: 4px; }
-#inviteForm button { padding: 6px; border-radius: 4px; border: 1px solid #d1d5db; background: #fff; }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #d1d5db; margin-right: 6px; }
-.dot.on { background: #10b981; }
-#loadOlder { display: block; margin: 0 auto 12px; padding: 4px 10px; border-radius: 4px; border: 1px solid #d1d5db; background: #fff; }
-.msg { margin-bottom: 8px; display: flex; gap: 6px; align-items: baseline; }
-.msg .body { flex: 1; white-space: pre-wrap; word-break: break-word; }
-.msg .user { font-weight: 600; margin-right: 6px; }
-.msg .ts { color: #888; font-size: 11px; }
-.msg .del { visibility: hidden; border: none; background: none; color: #b91c1c; }
-.msg:hover .del { visibility: visible; }
-.msg.system { color: #6b7280; font-style: italic; }
-.msg.error, .msg.room_deleted { color: #b91c1c; }
-form#send { display: flex; gap: 8px; padding: 12px 16px; background: #fff; border-top: 1px solid #ddd; }
-form#send input { flex: 1; padding: 8px; }
+#messages { flex: 1; overflow-y: auto; padding: 1rem 0 1.5rem; }
+#messages:empty::before { content: "Wybierz pokój z listy, żeby zobaczyć rozmowę."; display: block; padding: 2rem 1.5rem;
+                          color: var(--szary); }
+
+.msg { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr) auto; column-gap: 0.75rem; align-items: baseline;
+       padding: 0.35rem 1.5rem; }
+.msg:hover { background: rgba(255, 255, 255, 0.4); }
+.msg .ts { font-family: var(--mono); font-size: 0.72rem; color: var(--szary); text-align: right; }
+.msg .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg .user { display: block; font-weight: 700; font-size: 0.88rem; }
+.msg.mine .user { color: var(--lamperia); }
+.msg .del { visibility: hidden; padding: 0.1rem 0.4rem; font-size: 0.78rem; font-weight: 400; color: var(--alarm);
+            background: none; border: 1px solid transparent; }
+.msg .del:hover { border-color: var(--alarm); background: none; }
+.msg:hover .del, .msg:focus-within .del { visibility: visible; }
+.msg.system .body, .msg.error .body, .msg.room_deleted .body { font-family: var(--mono); font-size: 0.75rem; color: var(--szary); }
+.msg.error .body, .msg.room_deleted .body { color: var(--alarm); }
+#loadOlder { display: block; margin: 0 auto 0.8rem; font-size: 0.82rem; font-weight: 600; background: none;
+             color: var(--lamperia); border: 1px dashed var(--aluminium-brzeg); }
+#loadOlder:hover { border-style: solid; background: var(--tynk); }
+
+#members { width: 15.5rem; flex: none; border-left: 1px solid var(--linia); background: var(--tynk); padding: 1rem 1.1rem;
+           overflow-y: auto; }
+#members h2 { font-size: 0.8rem; font-weight: 600; color: var(--szary); margin-bottom: 0.5rem; }
+#memberList { list-style: none; margin: 0 0 1.2rem; padding: 0; }
+#memberList li { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0; overflow-wrap: anywhere; }
+.dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; flex: none; border: 1px solid var(--aluminium-brzeg); }
+.dot.on { background: var(--lampka); border-color: var(--lampka); }
+#inviteForm { display: flex; flex-direction: column; gap: 0.35rem; padding-top: 0.9rem; border-top: 1px solid var(--linia); }
+
+form#send { height: var(--band); flex: none; display: flex; align-items: center; gap: 0.6rem; padding: 0 1.5rem; }
+form#send input { flex: 1; background: #fbfcfa; border-color: var(--pasek); }
+form#send button { background: var(--tynk); color: var(--pasek); border-color: var(--tynk); }
+form#send button:hover { background: #fff; }
+form#send button:disabled:hover { background: var(--tynk); border-color: var(--tynk); }
+
+/* --- Telefon ------------------------------------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  #app { grid-template-columns: minmax(0, 1fr); }
+  aside { position: fixed; inset: 0 auto 0 0; width: min(86vw, 20rem); z-index: 20; transform: translateX(-100%);
+          visibility: hidden; box-shadow: 0 0 0 100vmax rgba(23, 51, 43, 0); }
+  #app.rooms-open aside { transform: none; visibility: visible; box-shadow: 0 0 0 100vmax rgba(23, 51, 43, 0.35); }
+  .rooms-toggle { display: inline-block; flex: none; }
+  header { padding: 0.75rem 1rem; gap: 0.6rem; flex-wrap: wrap; }
+  header .titles { order: 3; flex-basis: 100%; max-width: none; }
+  #title { font-size: 1.1rem; }
+  .msg { grid-template-columns: 2.9rem minmax(0, 1fr) auto; padding: 0.35rem 1rem; column-gap: 0.5rem; }
+  #members { position: fixed; inset: 0 0 var(--band) auto; width: min(86vw, 18rem); z-index: 10;
+             box-shadow: -8px 0 24px rgba(23, 51, 43, 0.2); }
+  form#send { padding: 0 1rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  aside { transition: transform 0.2s ease, visibility 0.2s, box-shadow 0.2s; }
+}

@@ -10,9 +10,10 @@
 <script src="/static/admin.js" defer></script>
 </head>
 <body class="admin">
-<section id="adminAuth" class="hidden">
+<section id="adminAuth" class="entrance hidden">
   <div class="card">
-    <h1>Panel administratora</h1>
+    <p class="brand">CorporateChat</p>
+    <h1 class="tagline">Panel administratora</h1>
 
     <form id="adminLogin" class="hidden">
       <p class="hint">Zaloguj się kontem administratora. Hasło jest wymagane także wtedy, gdy jesteś zalogowany w czacie.</p>
@@ -43,23 +44,26 @@
 </section>
 
 <div id="panel" class="hidden">
-  <header class="admin-header">
+  <header class="admin-header band">
+    <p class="brand">CorporateChat</p>
     <h1>Panel administratora</h1>
-    <span class="who">Zalogowany: <strong id="adminName"></strong> · sesja wygasa po <span id="sessionMinutes"></span> min bezczynności</span>
-    <a href="/">Czat</a>
-    <button id="adminLogout" type="button">Wyloguj</button>
+    <span class="who">Zalogowany: <strong id="adminName"></strong>. Sesja wygasa po <span id="sessionMinutes"></span> min bezczynności.</span>
+    <a href="/">Wróć do czatu</a>
+    <button id="adminLogout" type="button" class="link">Wyloguj</button>
   </header>
 
   <main class="sections">
     <section class="box">
       <div class="box-head">
         <h2>Zalogowani użytkownicy</h2>
-        <button id="refreshUsers" type="button">Odśwież</button>
+        <button id="refreshUsers" type="button" class="secondary">Odśwież</button>
       </div>
-      <table>
-        <thead><tr><th>Użytkownik</th><th>Logowanie</th><th>Sesje</th><th>Ostatnie logowanie</th><th>Online w pokojach</th><th></th></tr></thead>
-        <tbody id="usersTable"></tbody>
-      </table>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Użytkownik</th><th>Logowanie</th><th>Sesje</th><th>Ostatnie logowanie</th><th>Online w pokojach</th><th><span class="visually-hidden">Akcje</span></th></tr></thead>
+          <tbody id="usersTable"></tbody>
+        </table>
+      </div>
       <p id="usersEmpty" class="hint hidden">Nikt nie jest zalogowany.</p>
     </section>
 
@@ -72,7 +76,7 @@
         <input id="ssoName" maxlength="40" placeholder="np. Keycloak">
         <label for="ssoIssuer">Adres dostawcy (issuer)</label>
         <input id="ssoIssuer" maxlength="255" placeholder="https://keycloak.firma.pl/realms/firma">
-        <p class="hint">Keycloak: <code>https://…/realms/&lt;realm&gt;</code> · Authentik: <code>https://…/application/o/&lt;slug&gt;/</code></p>
+        <p class="hint">Keycloak: <code>https://…/realms/&lt;realm&gt;</code>, Authentik: <code>https://…/application/o/&lt;slug&gt;/</code></p>
         <label for="ssoClientId">Client ID</label>
         <input id="ssoClientId" maxlength="255" autocomplete="off">
         <label for="ssoClientSecret">Client secret</label>

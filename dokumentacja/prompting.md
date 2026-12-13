@@ -38,6 +38,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 31 | 2026-11-29, 17:03 | „zrób commit i push” | Commit z `naprawa.md` na `main` i push |
 | 32 | 2026-12-13, 12:11 | „Chciałbym, zebys dodal testy automatyczne aplikacji poprzez np. Playwright do Github Actions.” | Workflow `.github/workflows/tests.yml`: wszystkie testy (w tym 7 przeglądarkowych w Chromium) na Pythonie 3.12 i 3.15 oraz `pip-audit` |
 | 33 | 2026-12-13, 12:22 | „Testy przeszly, chcialbym, zebys sprawdzil ich rezultat. Przeszly pozytywnie.” | Weryfikacja pierwszego przebiegu GitHub Actions: 3/3 zadania zielone, 253 testy na obu wersjach Pythona, w tym 7 przeglądarkowych |
+| 34 | 2026-12-13, 12:33 | „Chcialbym, zebys przejrzal jeszcze raz interfejs aplikacji. Czy moglbys go przerobic, zeby nie wygladal jakby byl wygenerowany przez sztuczna inteligencje?…” | Nowy wygląd czatu i panelu (motyw korytarza biurowca: lamperia, tabliczki, czcionka Overpass), wersja na telefon; logika bez zmian |
 
 ## Szczegóły
 
@@ -418,7 +419,31 @@ Sprawdzony przebieg workflow **Testy** po pushu commita `56c49b3` (run 491030067
   nowsza wersja zależności pośredniej, której wersja nie jest przypięta (owasp.md A03-1, „Częściowo”). Na wyniki nie wpływa.
 - Wynik dopisany do historii uruchomień w `testing.md`.
 
+### 34. Nowy wygląd interfejsu (2026-12-13, 12:33)
+
+System: macOS.
+
+Przegląd interfejsu na zrzutach ekranu (Playwright, przykładowe dane): wygląd z domyślnej palety Tailwinda
+(granat `#1f2937`, niebieski `#2563eb`, czcionka systemowa), na telefonie pasek boczny zasłaniał czat, a wiadomości
+łamały się po literze; godziny po angielsku („12:35:07 PM”); przy każdym pokoju „0 online”, „0 członk.”, „właściciel: system”.
+
+- **Motyw:** korytarz polskiego biurowca – pokoje jak drzwi z tabliczkami, a przez dół ekranu biegnie lamperia (ciemnozielony pas
+  z linią odcięcia), na tej samej wysokości pod listą pokoi (nick, „Wyloguj”) i pod polem wiadomości, także na ekranach logowania.
+  Aktywny pokój i nagłówek pokoju jako aluminiowa tabliczka; bursztynowa „lampka” przy pokojach, w których ktoś jest online.
+- **Typografia:** Overpass (krój z rodziny oznakowania drogowego) i Overpass Mono do godzin i nazw technicznych – serwowane
+  lokalnie z `static/fonts/` (licencja OFL), bo CSP i test A03 nie pozwalają na zasoby z zewnątrz.
+- **Czat:** nick nad treścią wiadomości, godzina po polsku (HH:MM, pełna data w podpowiedzi), własne wiadomości wyróżnione kolorem
+  nicku, „Usuń” zamiast „✕” (widoczne też przy nawigacji klawiaturą), etykieta „prywatny” zamiast emoji kłódki, w nagłówku liczba
+  osób z polską odmianą i właściciel, formularz nowego pokoju zwinięty pod „Nowy pokój”, podpowiedź przy pustym czacie.
+- **Telefon:** lista pokoi wysuwana przyciskiem „Pokoje”, panel członków jako nakładka.
+- **Panel administratora:** te same kolory, czcionki i ekran wejścia; daty po polsku; tabela przewijana na wąskim ekranie.
+- **Dostępność:** widoczny fokus klawiatury, `role="log"` dla wiadomości, etykieta pola wiadomości, `aria-expanded`
+  dla „Pokoje” i „Członkowie”, animacja wysuwania tylko bez `prefers-reduced-motion`.
+- Bez zmian w logice i zabezpieczeniach: identyfikatory elementów zostały, dane nadal trafiają do strony wyłącznie przez `textContent`.
+  Wynik: 253 passed (w tym 7 przeglądarkowych z `REQUIRE_BROWSER_TESTS=1`); w przeglądarce brak błędów konsoli i naruszeń CSP,
+  czcionki ładowane z serwera aplikacji.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25, 32 i 33 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–34 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

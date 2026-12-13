@@ -4,6 +4,13 @@
 
 const PAGE = 50;
 const $ = id => document.getElementById(id);
+const narrowScreen = window.matchMedia("(max-width: 760px)");
+
+// Polska odmiana liczebników: 1 osoba, 2–4 osoby, 5 osób, 22 osoby, 12 osób.
+const plural = (n, one, few, many) =>
+  n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? few : many;
+const timeOnly = iso => new Date(iso).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"});
+const fullDate = iso => new Date(iso).toLocaleString("pl-PL", {dateStyle: "long", timeStyle: "medium"});
 let me = null, ws = null, current = null, rooms = [], oldestId = null;
 
 class ApiError extends Error {
@@ -48,8 +55,16 @@ function showApp(user) {
   $("app").classList.remove("hidden");
   $("title").textContent = "Wybierz pokój";
   $("messages").replaceChildren();
+  setRoomsOpen(narrowScreen.matches);  // na telefonie zaczynamy od listy pokoi
   loadRooms();
 }
+
+function setRoomsOpen(open) {
+  $("app").classList.toggle("rooms-open", open);
+  $("roomsToggle").setAttribute("aria-expanded", String(open));
+}
+
+$("roomsToggle").addEventListener("click", () => setRoomsOpen(!$("app").classList.contains("rooms-open")));
 
 async function authenticate(path) {
   const username = $("username").value.trim();
@@ -101,14 +116,24 @@ async function loadRooms() {
     const li = document.createElement("li");
     li.className = r.name === current ? "active" : "";
     li.title = r.description;
-    const row = document.createElement("div"); row.className = "row";
-    const name = document.createElement("span"); name.textContent = (r.private ? "🔒 #" : "#") + r.name;
-    const online = document.createElement("span"); online.className = "meta"; online.textContent = r.online + " online";
-    row.append(name, online);
-    const meta = document.createElement("div"); meta.className = "meta";
-    meta.textContent = `${r.members} członk. · właściciel: ${r.owner}`;
-    li.append(row, meta);
-    li.addEventListener("click", () => joinRoom(r.name));
+    const head = document.createElement("div"); head.className = "room-head";
+    const name = document.createElement("span"); name.className = "room-name"; name.textContent = "#" + r.name;
+    head.appendChild(name);
+    if (r.private) {
+      const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "prywatny";
+      head.appendChild(tag);
+    }
+    if (r.online > 0) {  // „lampka”: ktoś jest teraz w pokoju
+      const lamp = document.createElement("span"); lamp.className = "lamp"; lamp.textContent = String(r.online);
+      lamp.title = `${r.online} ${plural(r.online, "osoba", "osoby", "osób")} online`;
+      head.appendChild(lamp);
+    }
+    li.appendChild(head);
+    if (r.description) {
+      const desc = document.createElement("div"); desc.className = "room-desc"; desc.textContent = r.description;
+      li.appendChild(desc);
+    }
+    li.addEventListener("click", () => { setRoomsOpen(false); joinRoom(r.name); });
     return li;
   });
   $("rooms").replaceChildren(...items);
@@ -118,6 +143,13 @@ async function loadRooms() {
 function updateHeader() {
   const r = currentRoom();
   $("desc").textContent = r ? r.description : "";
+  const info = [];
+  if (r) {
+    info.push(`${r.members} ${plural(r.members, "osoba", "osoby", "osób")}`);
+    if (r.owner !== "system") info.push("właściciel: " + r.owner);
+    if (r.private) info.push("pokój prywatny");
+  }
+  $("roomInfo").textContent = info.join(" · ");
   $("deleteRoom").classList.toggle("hidden", !isOwner(r));
   $("toggleMembers").classList.toggle("hidden", !r);
   $("inviteForm").classList.toggle("hidden", !isOwner(r));
@@ -140,18 +172,20 @@ async function loadMembers() {
 function buildMessage(m) {
   const div = document.createElement("div");
   div.className = "msg " + m.type;
+  if (m.type === "message" && me && m.user === me.username) div.classList.add("mine");
   if (m.id != null) div.dataset.id = m.id;
   const ts = document.createElement("span"); ts.className = "ts";
-  ts.textContent = new Date(m.ts).toLocaleTimeString();
+  ts.textContent = timeOnly(m.ts);
+  ts.title = fullDate(m.ts);
   const body = document.createElement("span"); body.className = "body";
   if (m.type === "message") {
-    const u = document.createElement("span"); u.className = "user"; u.textContent = m.user + ":";
+    const u = document.createElement("span"); u.className = "user"; u.textContent = m.user;
     body.appendChild(u);
   }
   body.appendChild(document.createTextNode(m.text));
   div.append(ts, body);
   if (m.type === "message" && (m.user === me.username || isOwner(currentRoom()))) {
-    const del = document.createElement("button"); del.className = "del"; del.title = "Usuń"; del.textContent = "✕";
+    const del = document.createElement("button"); del.className = "del"; del.type = "button"; del.textContent = "Usuń";
     del.addEventListener("click", () => deleteMessage(m.id));
     div.appendChild(del);
   }
@@ -297,7 +331,8 @@ $("deleteRoom").addEventListener("click", async () => {
 });
 
 $("toggleMembers").addEventListener("click", () => {
-  $("members").classList.toggle("hidden");
+  const open = $("members").classList.toggle("hidden") === false;
+  $("toggleMembers").setAttribute("aria-expanded", String(open));
   loadMembers();
 });
 

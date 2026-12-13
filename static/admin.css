@@ -1,41 +1,57 @@
-body.admin { height: auto; min-height: 100vh; }
-body.admin #adminAuth { height: 100vh; display: flex; align-items: center; justify-content: center; }
-body.admin .card { width: 380px; }
-.link-button { background: none !important; color: #2563eb !important; border: none; padding: 4px 0 !important;
-               text-align: left; font-size: 13px; }
-.back { font-size: 13px; color: #6b7280; margin-top: 8px; }
+/* Panel administratora – te same zmienne i kontrolki co czat (style.css). */
 
-.admin-header { display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: #1f2937; color: #e5e7eb; }
-.admin-header h1 { font-size: 18px; margin: 0; }
-.admin-header .who { flex: 1; font-size: 13px; color: #9ca3af; }
-.admin-header a { color: #93c5fd; }
-.admin-header button { padding: 6px 10px; border-radius: 4px; border: none; background: #374151; color: #fff; }
+body.admin { min-height: 100vh; }
+.link-button { background: none; border: none; color: var(--lamperia); padding: 0.3rem 0; text-align: left;
+               font-weight: 600; font-size: 0.85rem; text-decoration: underline; text-underline-offset: 3px; }
+.link-button:hover { background: none; text-decoration-thickness: 2px; }
+.back { font-size: 0.85rem; color: var(--szary); margin-top: 0.9rem; }
+.card .hint { margin-bottom: 0.4rem; }
 
-.sections { max-width: 1000px; margin: 24px auto; display: flex; flex-direction: column; gap: 24px; padding: 0 16px; }
-.box { background: #fff; border-radius: 8px; padding: 20px; box-shadow: 0 1px 4px rgba(0, 0, 0, .08); }
-.box h2 { font-size: 16px; margin: 0 0 12px; }
-.box h3 { font-size: 14px; margin: 20px 0 8px; }
-.box-head { display: flex; justify-content: space-between; align-items: center; }
-.box button { padding: 6px 12px; border-radius: 4px; border: 1px solid #d1d5db; background: #fff; }
-.box button[type="submit"] { background: #2563eb; border-color: #2563eb; color: #fff; }
-.box form { display: flex; flex-direction: column; gap: 6px; max-width: 560px; }
-.box label { font-size: 13px; color: #4b5563; }
-.box input:not([type="checkbox"]) { padding: 7px; border: 1px solid #d1d5db; border-radius: 4px; font: inherit; }
-.box .check { display: flex; align-items: center; gap: 6px; color: #111827; }
-.box .buttons { display: flex; gap: 8px; margin-top: 8px; }
-.box details { margin-top: 4px; }
-.box details label, .box details input { display: block; width: 100%; margin-top: 4px; }
-.hint { font-size: 12px; color: #6b7280; margin: 2px 0; }
-code { background: #f3f4f6; padding: 1px 4px; border-radius: 3px; font-size: 12px; word-break: break-all; }
-.key { display: block; padding: 10px; font-size: 14px; user-select: all; }
-.result { font-size: 13px; min-height: 1em; margin: 8px 0 0; white-space: pre-wrap; }
-.result.ok { color: #047857; }
-.result.fail { color: #b91c1c; }
+/* Nagłówek: lamperia odwrócona – pas u góry, z linią odcięcia na dole */
+.admin-header { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 1.25rem; padding: 0.9rem 2rem;
+                border-top: none; border-bottom: 3px solid var(--pasek); }
+.admin-header .brand { color: #b9d2c6; }
+.admin-header h1 { font-size: 1.05rem; }
+.admin-header .who { flex: 1; font-size: 0.85rem; color: #c3d6cc; }
+.admin-header .who strong { color: #fff; }
+.admin-header a { color: #fff; text-underline-offset: 3px; }
 
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; }
-th { color: #6b7280; font-weight: 600; }
-.badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #e5e7eb; margin-left: 4px; }
-.badge.sso { background: #dbeafe; }
-.badge.admin { background: #fde68a; }
-#adminList { padding-left: 18px; font-size: 14px; }
+.sections { max-width: 62rem; margin: 2rem auto 4rem; padding: 0 1.5rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.box { background: var(--tynk); border: 1px solid var(--linia); border-radius: 3px; padding: 1.25rem 1.5rem 1.5rem; }
+.box h2 { font-size: 1.1rem; margin-bottom: 0.75rem; }
+.box h3 { font-size: 0.95rem; margin: 1.75rem 0 0.5rem; padding-top: 1.25rem; border-top: 1px solid var(--linia); }
+.box-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.5rem; }
+.box-head h2 { margin-bottom: 0; }
+.box form { display: flex; flex-direction: column; gap: 0.35rem; max-width: 36rem; }
+.box form label:not(.check) { margin-top: 0.5rem; }
+.box .check { margin: 0.25rem 0; }
+.box .buttons { display: flex; gap: 0.5rem; margin-top: 1rem; }
+.box details { margin-top: 0.75rem; }
+.box details summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+.box details label, .box details input { display: block; width: 100%; margin-top: 0.35rem; }
+.box code { background: var(--sciana); border: 1px solid var(--linia); padding: 0 0.25rem; border-radius: 2px;
+            overflow-wrap: anywhere; }
+.key { display: block; padding: 0.75rem; font-size: 0.95rem; user-select: all; }
+.result { font-size: 0.88rem; min-height: 1.3em; margin: 0.75rem 0 0; white-space: pre-wrap; }
+.result.ok { color: var(--lamperia); }
+.result.fail { color: var(--alarm); }
+
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th, td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--linia); vertical-align: middle; }
+th { font-size: 0.78rem; font-weight: 600; color: var(--szary); }
+td:nth-child(3), td:nth-child(4) { font-family: var(--mono); font-size: 0.8rem; }
+td:last-child { text-align: right; }
+td button { padding: 0.25rem 0.6rem; font-size: 0.82rem; }
+.badge { display: inline-block; font-family: var(--mono); font-size: 0.68rem; padding: 0 0.3rem; margin-left: 0.35rem;
+         border: 1px solid var(--aluminium-brzeg); border-radius: 2px; color: var(--szary); }
+.badge.sso { border-color: var(--lamperia); color: var(--lamperia); }
+.badge.admin { border-color: var(--lampka); color: #8a5a12; }
+#adminList { list-style: none; padding: 0; margin: 0 0 1rem; }
+#adminList li { padding: 0.35rem 0; border-bottom: 1px solid var(--linia); }
+
+@media (max-width: 760px) {
+  .admin-header { padding: 0.9rem 1rem; }
+  .sections { padding: 0 0.75rem; margin-top: 1rem; }
+  .box { padding: 1rem; }
+}

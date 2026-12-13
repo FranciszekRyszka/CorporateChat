@@ -46,7 +46,8 @@ models.py          # modele ORM: users, user_identities, sessions, rooms, room_m
                    #   admin_setup_keys, app_settings (baza 1), messages (baza 2)
 schemas.py         # schematy Pydantic odpowiedzi/żądań
 database.py        # dwie bazy: silniki SQLAlchemy i wspólna sesja
-static/            # interfejs: czat (index.html, app.js, style.css), panel (admin.html, admin.js, admin.css)
+static/            # interfejs: czat (index.html, app.js, style.css), panel (admin.html, admin.js, admin.css),
+                   #   czcionki Overpass i Overpass Mono serwowane lokalnie (fonts/, licencja OFL)
 tests/             # testy pytest
 .github/workflows/ # GitHub Actions: testy (także przeglądarkowe w Playwright) i audyt zależności
 dokumentacja/      # raport OWASP, opis testów, historia promptów, założenia projektu

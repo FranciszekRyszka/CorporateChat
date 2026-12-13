@@ -30,7 +30,7 @@ async function api(method, path, body) {
   return res.status === 204 ? null : res.json();
 }
 
-const formatTime = iso => new Date(iso).toLocaleString();
+const formatTime = iso => new Date(iso).toLocaleString("pl-PL", {dateStyle: "medium", timeStyle: "short"});
 
 function cell(text) {
   const td = document.createElement("td");
@@ -128,6 +128,7 @@ async function loadUsers() {
     const actions = document.createElement("td");
     const revoke = document.createElement("button");
     revoke.type = "button";
+    revoke.className = "secondary";
     revoke.textContent = "Wyloguj";
     revoke.addEventListener("click", () => revokeSessions(u.username));
     actions.appendChild(revoke);
