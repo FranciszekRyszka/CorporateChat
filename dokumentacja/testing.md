@@ -25,6 +25,7 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | Pokaż pominięte / xfail / xpass | dodaj `-rsxX` |
 | Otwarte luki jako zwykłe błędy | `python -m pytest -m security --runxfail` |
 | Skan zależności (znane CVE) | `pip-audit -r requirements.txt -r requirements-dev.txt` |
+| Jak w CI (brak przeglądarki = błąd, ślady z nieudanych testów) | `REQUIRE_BROWSER_TESTS=1 PLAYWRIGHT_TRACE_DIR=test-results python -m pytest` |
 
 ## Struktura
 
@@ -241,7 +242,8 @@ a payloady są widoczne dosłownie jako tekst.
 1. Fixture `live_server` czyści tymczasowe bazy i uruchamia prawdziwy serwer Uvicorn w osobnym wątku,
    na losowym wolnym porcie (działająca aplikacja na porcie 8000 nie przeszkadza). Po teście serwer jest zatrzymywany.
 2. Fixture `browser` uruchamia przeglądarkę bez okna, próbując kolejno: Chromium z Playwrighta, Edge, Chrome.
-   Bez żadnej przeglądarki testy są pomijane (`skipped`, widać je z `-rs`).
+   Bez żadnej przeglądarki testy są pomijane (`skipped`, widać je z `-rs`), a przy `REQUIRE_BROWSER_TESTS=1`
+   (ustawiane w CI) – kończą się błędem, żeby potok nie był zielony bez wykonania testów przeglądarkowych.
 3. Fixture `open_page` otwiera osobny kontekst przeglądarki dla każdej osoby (ofiara, atakujący) i zbiera okna dialogowe.
 4. `enter_room` loguje się przez formularz (`#username`, `#password`, „Zaloguj”) na konto z hasłem `TEST_PASSWORD`
    i wchodzi do pokoju. Testy działają więc pod pełnym CSP i z prawdziwą sesją w ciasteczku.
@@ -254,6 +256,9 @@ a payloady są widoczne dosłownie jako tekst.
 - Podgląd w oknie z krokowaniem (Playwright Inspector, przycisk „Resume”):
   - Windows (PowerShell): `$env:PWDEBUG=1; python -m pytest -m browser -k description -v`, wyłączenie: `Remove-Item Env:PWDEBUG`
   - macOS / Linux: `PWDEBUG=1 python -m pytest -m browser -k description -v`
+- Ślady z nieudanych testów: przy ustawionym `PLAYWRIGHT_TRACE_DIR` każdy kontekst przeglądarki nagrywa ślad
+  (zrzuty ekranu, DOM, konsola, żądania sieciowe), a dla nieudanego testu zapisuje go jako
+  `<nazwa_testu>-strona<N>.zip`. Podgląd: `python -m playwright show-trace <plik>.zip` albo https://trace.playwright.dev.
 
 ## `test_sso.py` (26 testów) – logowanie przez Keycloak / Authentik
 
@@ -298,6 +303,27 @@ Test `wrong-audience` wykrył, że Authlib domyślnie nie sprawdza `aud` (opis w
 
 Fixture `panel_sso` wyłącza na czas testu dostawcę ze zmiennych środowiskowych (ustawianego przez `conftest.py`),
 żeby sprawdzić konfigurację z panelu, i przywraca go po teście.
+
+## Ciągła integracja (GitHub Actions)
+
+Plik `.github/workflows/tests.yml` uruchamia testy przy każdym pushu do `main`, przy każdym pull requeście
+i ręcznie (zakładka **Actions** → **Testy** → **Run workflow**).
+
+| Zadanie | Co robi |
+|---|---|
+| **Testy (Python 3.12)** i **Testy (Python 3.15)** | Ubuntu 24.04, zależności z `requirements-dev.txt`, Chromium dla Playwrighta (`playwright install --with-deps chromium`). Dwa kroki: testy bez przeglądarki (`-m "not browser"`) i przeglądarkowe (`-m browser`) – drugi wykonuje się także po błędzie pierwszego. Wersje Pythona odpowiadają komputerom z Windows (3.12) i macOS (3.15) |
+| **Audyt zależności (pip-audit)** | Skan `requirements*.txt` w bazie znanych podatności PyPI / OSV |
+
+Szczegóły:
+
+- `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 7 testów przeglądarkowych.
+- Artefakt `wyniki-testow-python-<wersja>` (14 dni): raporty JUnit obu kroków i ślady Playwrighta z nieudanych testów
+  (do obejrzenia w https://trace.playwright.dev).
+- Bezpieczeństwo potoku: uprawnienia tylko do odczytu (`contents: read`), akcje przypięte do pełnych SHA commitów,
+  `persist-credentials: false`, limit czasu zadań, brak sekretów – testy używają własnego testowego dostawcy OIDC i tymczasowych baz.
+- Pamięć podręczna: paczki pip (klucz: `requirements*.txt`) i przeglądarki Playwright (klucz: `requirements-dev.txt`).
+- Nowy push do tej samej gałęzi przerywa poprzednie uruchomienie (`concurrency`).
+- Plik sprawdzony `actionlint` 1.7.12; kroki testowe odtworzone lokalnie z tymi samymi zmiennymi (2026-12-13, macOS).
 
 ## Weryfikacja samych testów
 
@@ -363,3 +389,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-11-28 | macOS 27.2.1 | 251 passed | Panel administratora: 42 testy w `test_admin.py`, analiza XSS obejmuje `admin.js` |
 | 2026-11-28 | Windows 11 | 253 passed (1 z 3 uruchomień: 252 passed, 1 failed) | Hashowanie haseł: 2 nowe testy w `test_databases.py` (sól i parametry Argon2id, przeliczanie słabego hasha przy logowaniu); poprawione kodowanie w `test_admin_key_command_prints_working_key` na Windows. Niestabilny `test_admin_panel_in_browser` – zależy od kolejności testów, występuje też bez zmian |
 | 2026-11-28 | Windows 11 | 253 passed (2 z 2 uruchomień), `-m browser` 7 passed (3 z 3) | Naprawiony niestabilny `test_admin_panel_in_browser`. Przyczyna to wyścig w `static/admin.js`, a nie kolejność testów: spóźniona konfiguracja SSO z serwera nadpisywała wpisane pola. Formularz jest zablokowany do czasu wczytania danych; test spowalnia odpowiedź serwera o 0,5 s, więc wyścig jest odtwarzany przy każdym uruchomieniu |
+| 2026-12-13 | macOS 27.2.1 | 246 passed (bez przeglądarki) + 7 passed (`-m browser`) | Kroki z GitHub Actions uruchomione lokalnie z `REQUIRE_BROWSER_TESTS=1` i `PLAYWRIGHT_TRACE_DIR`; sprawdzone też: brak przeglądarki → błąd zamiast pominięcia, ślad zapisywany tylko dla nieudanego testu |

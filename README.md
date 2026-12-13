@@ -48,6 +48,7 @@ schemas.py         # schematy Pydantic odpowiedzi/żądań
 database.py        # dwie bazy: silniki SQLAlchemy i wspólna sesja
 static/            # interfejs: czat (index.html, app.js, style.css), panel (admin.html, admin.js, admin.css)
 tests/             # testy pytest
+.github/workflows/ # GitHub Actions: testy (także przeglądarkowe w Playwright) i audyt zależności
 dokumentacja/      # raport OWASP, opis testów, historia promptów, założenia projektu
 ```
 
@@ -251,6 +252,13 @@ Testy przeglądarkowe (`-m browser`) używają Chromium z Playwrighta, a gdy go 
 (`python -m playwright install chromium`, jeśli nie ma żadnej). Bez przeglądarki są pomijane.
 
 Skan zależności pod kątem znanych podatności: `pip-audit -r requirements.txt -r requirements-dev.txt`.
+
+### GitHub Actions
+
+`.github/workflows/tests.yml` uruchamia przy każdym pushu do `main` i pull requeście wszystkie testy – także przeglądarkowe
+w Chromium (Playwright) – na Pythonie 3.12 i 3.15 oraz `pip-audit`. W CI brak przeglądarki jest błędem, a nie pominięciem testów;
+z nieudanych testów przeglądarkowych zapisywane są ślady Playwrighta (artefakt `wyniki-testow-python-<wersja>`).
+Opis: `dokumentacja/testing.md`, sekcja „Ciągła integracja”.
 
 ## API
 

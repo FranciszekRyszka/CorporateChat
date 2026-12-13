@@ -36,6 +36,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 29 | 2026-11-28, 23:45 | „zrób commit i push” | Commit z naprawą wyścigu w panelu administratora na `main` i push |
 | 30 | 2026-11-29, 16:59 | „Jakich mechanizmów użyłes do naprawy tej aplikacji bazując na pliku owasp.md oraz testing.md. Chciałbym, żebys utworzyl plik naprawa.md…” | Plik `dokumentacja/naprawa.md`: mechanizmy naprawy w 9 warstwach, mapa znalezisko → mechanizm → test |
 | 31 | 2026-11-29, 17:03 | „zrób commit i push” | Commit z `naprawa.md` na `main` i push |
+| 32 | 2026-12-13, 12:11 | „Chciałbym, zebys dodal testy automatyczne aplikacji poprzez np. Playwright do Github Actions.” | Workflow `.github/workflows/tests.yml`: wszystkie testy (w tym 7 przeglądarkowych w Chromium) na Pythonie 3.12 i 3.15 oraz `pip-audit` |
 
 ## Szczegóły
 
@@ -379,7 +380,25 @@ System: Windows.
 - Commit „Dodanie dokumentu naprawa.md z opisem mechanizmów naprawy luk OWASP” bezpośrednio na `main`
   (plik z promptu 30 i ten wpis), push na GitHub.
 
+### 32. Testy w GitHub Actions (2026-12-13, 12:11)
+
+System: macOS.
+
+- `.github/workflows/tests.yml` – przy pushu do `main`, pull requeście i ręcznie: zadania **Testy (Python 3.12)**
+  i **Testy (Python 3.15)** na Ubuntu 24.04 (wersje z komputerów z Windows i macOS) oraz **Audyt zależności (pip-audit)**.
+- Testy w dwóch krokach: bez przeglądarki (246) i przeglądarkowe w Chromium z Playwrighta (7: XSS, SSO, panel administratora);
+  drugi krok wykonuje się także po błędzie pierwszego. Raporty JUnit i ślady Playwrighta jako artefakt (14 dni).
+- Bezpieczeństwo potoku: `permissions: contents: read`, akcje przypięte do pełnych SHA (checkout v7.0.1, setup-python v7.1.0,
+  cache v6.1.0, upload-artifact v7.0.2), `persist-credentials: false`, limity czasu, brak sekretów.
+- `tests/conftest.py`: `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd zamiast cichego pominięcia testów (inaczej potok
+  byłby zielony bez testów przeglądarkowych); `PLAYWRIGHT_TRACE_DIR` – ślad Playwrighta (zrzuty, DOM, konsola, sieć)
+  zapisywany dla nieudanego testu. Lokalnie bez tych zmiennych zachowanie bez zmian.
+- Sprawdzone: `actionlint` bez uwag; dostępność wheeli wszystkich zależności dla Linuksa i Pythona 3.12 / 3.15; kroki CI
+  odtworzone lokalnie (246 + 7 passed); brak przeglądarki → błąd; ślad zapisany tylko dla celowo nieudanego testu.
+- `test-results/` w `.gitignore`; opis w `testing.md` (sekcja „Ciągła integracja”) i README.
+- Workflow nie był jeszcze uruchomiony na GitHubie – zmiany nie są wypchnięte.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

@@ -1,4 +1,5 @@
 import os
+import re
 import socket
 import tempfile
 import threading
@@ -102,10 +103,35 @@ def idp(_idp_server):
 
 # --- Prawdziwy serwer i przeglądarka (testy z `@pytest.mark.browser`) ------------------------------
 
+# REQUIRE_BROWSER_TESTS=1 (ustawiane w CI): brak Playwrighta lub przeglądarki to błąd, a nie pominięcie testów –
+# inaczej potok byłby zielony, choć testy przeglądarkowe w ogóle się nie wykonały.
+REQUIRE_BROWSER_TESTS = os.getenv("REQUIRE_BROWSER_TESTS") == "1"
+# PLAYWRIGHT_TRACE_DIR: katalog na ślady Playwrighta (zrzuty ekranu, DOM, konsola, sieć) z nieudanych testów.
+# Podgląd: `python -m playwright show-trace <plik>.zip` albo https://trace.playwright.dev
+PLAYWRIGHT_TRACE_DIR = os.getenv("PLAYWRIGHT_TRACE_DIR")
+
+
+def _browser_unavailable(reason: str):
+    if REQUIRE_BROWSER_TESTS:
+        pytest.fail(f"{reason} (REQUIRE_BROWSER_TESTS=1)", pytrace=False)
+    pytest.skip(reason)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """Zapisuje wynik każdej fazy testu w `item`, żeby fixture wiedziała, czy test się nie powiódł."""
+    report = yield
+    setattr(item, f"report_{report.when}", report)
+    return report
+
+
 @pytest.fixture(scope="module")
 def browser():
-    sync_api = pytest.importorskip("playwright.sync_api")
-    with sync_api.sync_playwright() as pw:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        _browser_unavailable("Brak pakietu playwright (pip install -r requirements-dev.txt)")
+    with sync_playwright() as pw:
         errors = []
         for options in ({}, {"channel": "msedge"}, {"channel": "chrome"}):
             try:
@@ -116,7 +142,7 @@ def browser():
             yield instance
             instance.close()
             return
-        pytest.skip("Brak przeglądarki dla Playwrighta: " + "; ".join(errors))
+        _browser_unavailable("Brak przeglądarki dla Playwrighta: " + "; ".join(errors))
 
 
 @pytest.fixture
@@ -139,12 +165,14 @@ def live_server():
 
 
 @pytest.fixture
-def open_page(browser):
+def open_page(browser, request):
     """Otwiera stronę czatu; zbiera okna dialogowe i błędy JS, żeby wykryć wykonanie payloadu."""
     contexts = []
 
     def _open(base_url: str):
         context = browser.new_context()
+        if PLAYWRIGHT_TRACE_DIR:
+            context.tracing.start(screenshots=True, snapshots=True, sources=True)
         contexts.append(context)
         page = context.new_page()
         page.dialogs = []
@@ -153,5 +181,12 @@ def open_page(browser):
         return page
 
     yield _open
-    for context in contexts:
+    failed = any(getattr(request.node, f"report_{phase}", None) is not None
+                 and getattr(request.node, f"report_{phase}").failed for phase in ("setup", "call"))
+    for number, context in enumerate(contexts, start=1):
+        if PLAYWRIGHT_TRACE_DIR:
+            # Ślad zapisujemy tylko dla nieudanych testów; dla udanych tylko kończymy nagrywanie.
+            name = re.sub(r"[^\w.-]+", "_", request.node.name)
+            path = Path(PLAYWRIGHT_TRACE_DIR) / f"{name}-strona{number}.zip" if failed else None
+            context.tracing.stop(path=path)
         context.close()
