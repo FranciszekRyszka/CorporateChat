@@ -52,6 +52,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 45 | 2026-12-13, 15:18 | „zrób commit i push” | Commit z blokadą kont, hasłem tymczasowym i archiwum wiadomości na `main`, push i sprawdzenie przebiegu w GitHub Actions |
 | 46 | 2026-12-14, 14:41 | „Chciałbym, zeby administrator systemu mial mozliwosc zmiany dlugosci czasu archiwizacja wiadomosci. Chodzi mi o to, zeby administrator mogl zmienic, ze wiadomosci archiwizowane sa np. po 2 tygodniach a nie po 30 dniach.” | Okres archiwizacji (1–3650 dni) ustawiany w panelu administratora; skrócenie archiwizuje od razu |
 | 47 | 2026-12-14, 14:48 | „Zrób commit i push” | Commit z okresem archiwizacji ustawianym w panelu na `main`, push i sprawdzenie przebiegu w GitHub Actions |
+| 48 | 2026-12-14, 14:55 | „Zobacz plik zalozenia.md w folderze dokumentacja. Chcialbym, zebys zaplanowal robote z etapem 3, tj. z utworzeniem bezpiecznego pliku Dockerfile (m.in. zasada rootless, multi-stage build czy okrojony obraz bazowy)…” | Plan fazy 3 w `dokumentacja/implementacja.md`: Dockerfile (distroless, rootless, multi-stage), potok skan → build → skan obrazu → publikacja, decyzje do podjęcia |
+| 49 | 2026-12-14, 15:02 | „Zastanow sie czy byla by mozliwosc wprowadzenia kontenerow kubernetes, w celu zapewnienia uslugi gdy jeden serwer/kontener przestanie dzialac…” | Analiza w `dokumentacja/kubernetes.md`: przy kilku replikach SQLite → PostgreSQL + Redis dla stanu z pamięci; na fazę 3 jedna replika z automatycznym odtworzeniem |
 
 ## Szczegóły
 
@@ -625,7 +627,47 @@ System: macOS.
 - Commit „Okres archiwizacji ustawiany w panelu administratora” bezpośrednio na `main` (zmiany z promptu 46 i ten wpis),
   push na GitHub i sprawdzenie przebiegu testów w GitHub Actions.
 
+### 48. Plan etapu 3: Dockerfile i potok CI/CD (2026-12-14, 14:55)
+
+System: macOS.
+
+Prompt: zaplanować etap 3 z `zalozenia.md` – bezpieczny `Dockerfile` (rootless, multi-stage build, okrojony obraz bazowy),
+budowanie przez potok CI/CD w GitHub Actions ze skanowaniem przed zbudowaniem obrazu; przemyślenia zapisać w `implementacja.md`.
+
+- Nowy plik `dokumentacja/implementacja.md` (tylko plan, bez zmian w kodzie).
+- **Przegląd kodu pod kątem kontenera:** serwer nasłuchuje tylko na `127.0.0.1`; bazy i `.secret_key` obok kodu (→ wolumen
+  `/data` przez istniejące zmienne); brak `.dockerignore` (bazy i klucz trafiłyby do obrazu); IP klienta za proxy
+  (→ `proxy_headers` z zaufanym adresem proxy); stan w pamięci procesu (→ jedna replika); klucz instalacyjny w `docker logs`.
+- **Dockerfile:** etap budujący `python:3.13-slim-trixie`, obraz końcowy distroless `python3-debian13:nonroot` (UID 65532),
+  oba przypięte do digestu; zależności z hashami (`requirements.lock`), kod tylko do odczytu, zapis tylko w `/data`;
+  uruchomienie z `--read-only`, `--cap-drop ALL`, `no-new-privileges`, limitami.
+- **Potok:** testy + pip-audit + nowy `skan-kodu` (Semgrep, Trivy fs, Hadolint) → `needs:` → budowanie obrazu, Trivy image,
+  test dymny → publikacja w GHCR tylko z `main` (SBOM, provenance, podpis cosign keyless); minimalne uprawnienia na zadanie,
+  Dependabot, cotygodniowy skan opublikowanego obrazu.
+- **Weryfikacja bramek:** celowe błędy na osobnej gałęzi (np. `innerHTML`, podatna zależność, `USER root`, testowy sekret).
+- Decyzje dla użytkownika: obraz bazowy, czy potok ma też wdrażać do chmury, lokalny Docker na macOS (teraz brak),
+  wyniki skanów w zakładce *Security*, próg Trivy.
+
+### 49. Kubernetes i wysoka dostępność (2026-12-14, 15:02)
+
+System: macOS.
+
+Prompt: czy można wprowadzić Kubernetes, żeby usługa działała po awarii serwera lub kontenera; czy replikacja danych
+wymaga zmiany bazy; przemyślenia w `kubernetes.md`.
+
+- Nowy plik `dokumentacja/kubernetes.md` (analiza, bez zmian w kodzie).
+- **Baza:** SQLite nie obsłuży kilku replik (osobne pliki = różne dane, plik na NFS grozi uszkodzeniem, Litestream to kopia,
+  nie replikacja) – przy kilku replikach PostgreSQL (najlepiej zarządzany z HA); zakres zmian w `models.py` / `database.py`,
+  Alembic, przeniesienie danych, testy na PostgreSQL.
+- **Stan w pamięci procesu** do wyprowadzenia (Redis / pub/sub): rozsyłanie wiadomości WebSocket, zamykanie czatu przy
+  blokadzie konta (inaczej luka), liczniki online, limity zapytań (inaczej limit × liczba replik), konfiguracja SSO
+  i logowania z panelu, archiwizacja (CronJob / blokada doradcza), wspólny `SECRET_KEY`.
+- **Poziomy:** 0 – jedna replika (`StatefulSet`, Litestream, przerwa rzędu minut, bez zmian w kodzie); 1 – kilka replik
+  + PostgreSQL + Redis; 2 – wiele regionów (poza zakresem). Rekomendacja: poziom 0 w fazie 3, poziom 1 jako kierunek rozwoju.
+- Elementy Kubernetesa: PodDisruptionBudget, sondy, `securityContext` (restricted), NetworkPolicy, Ingress z WebSocket,
+  sekrety z menedżera chmury, skan manifestów i weryfikacja podpisu obrazu.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–47 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

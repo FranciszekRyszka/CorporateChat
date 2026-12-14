@@ -31,3 +31,6 @@ Thumbs.db
 
 # Wyniki testów (pytest --junitxml, ślady Playwright)
 test-results/
+
+dokumentacja/kubernetes.md
+dokumentacja/implementacja.md
