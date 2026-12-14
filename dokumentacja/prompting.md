@@ -63,6 +63,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 56 | 2026-12-14, 18:45 | „Możemy cofnąć się do głownej gałęzi, nie odpowiada mi ta kolorystyka. Chciałbym natomiast, żeby możliwość wyboru pomiędzy trybem ciemnym a trybem jasnym trafiła do głównej wersji. Najpier jednka chcę, żebyś zrobił to jako osobną testową gałąź” | Powrót do `main`; gałąź `test-tryb-ciemny`: oryginalna kolorystyka z trybem ciemnym i przełącznikiem; 314 testów |
 | 57 | 2026-12-14, 19:02 | „Ciemny motyw jest w porządku, mam jedynie zastrzeżenia do przycisku zmieniającego motywy. Jest on moim zdaniem w złym miejscu, ponieważ zasłania nick użytkownika…” | Przełącznik jako okrągła ikona (księżyc / słońce) w nagłówku listy pokoi zamiast przy nicku; 314 testów |
 | 58 | 2026-12-14, 19:09 | „scal test-tryb-ciemny z main i zrób push” | Gałąź `test-tryb-ciemny` (tryb jasny / ciemny) scalona z `main` i wypchnięta |
+| 59 | 2026-12-14, 19:11 | „usuń gałąź test-tryb-ciemny” | Usunięta lokalna gałąź `test-tryb-ciemny` (scalona z `main`, nie było jej na GitHubie) |
+| 60 | 2026-12-14, 19:17 | „zrób commit i push” | Commit z wpisami 59–60 na `main` i push |
 
 ## Szczegóły
 
@@ -811,7 +813,20 @@ System: Windows.
 - Gałąź `test-tryb-ciemny` (prompty 56–57 i ten wpis) scalona z `main` i wypchnięta na GitHub; wpisy 54–55 o odrzuconej
   kolorystyce trafiły do `main` razem z nią. Gałąź `test-kolorystyka` zostaje na GitHubie bez zmian.
 
+### 59. Usunięcie gałęzi test-tryb-ciemny (2026-12-14, 19:11)
+
+System: Windows.
+
+- `git branch -d test-tryb-ciemny` – gałąź była w pełni scalona z `main`; istniała tylko lokalnie (nie była wypychana),
+  więc na GitHubie nie było czego usuwać. `test-kolorystyka` zostaje.
+
+### 60. Commit i push (2026-12-14, 19:17)
+
+System: Windows.
+
+- Commit z wpisami 59 i 60 historii promptów bezpośrednio na `main`, push na GitHub.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 i 50–58 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 i 50–60 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).
