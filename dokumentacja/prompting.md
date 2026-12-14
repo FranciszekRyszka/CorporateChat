@@ -62,6 +62,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 55 | 2026-12-14, 18:04 | „tak, wypchnij gałąź test-kolorystyka. Chciałbym, żeby strona wyglądała jednak nowocześniej, ale nadal nie jakby była wygenerowana przez AI. Chciałbym dołożyć również możliwość wybrania trybu ciemnego…” | Push gałęzi; na `test-kolorystyka` nowocześniejszy wygląd (płaskie powierzchnie, granatowy pasek boczny) i przełącznik trybu jasny / ciemny; 314 testów |
 | 56 | 2026-12-14, 18:45 | „Możemy cofnąć się do głownej gałęzi, nie odpowiada mi ta kolorystyka. Chciałbym natomiast, żeby możliwość wyboru pomiędzy trybem ciemnym a trybem jasnym trafiła do głównej wersji. Najpier jednka chcę, żebyś zrobił to jako osobną testową gałąź” | Powrót do `main`; gałąź `test-tryb-ciemny`: oryginalna kolorystyka z trybem ciemnym i przełącznikiem; 314 testów |
 | 57 | 2026-12-14, 19:02 | „Ciemny motyw jest w porządku, mam jedynie zastrzeżenia do przycisku zmieniającego motywy. Jest on moim zdaniem w złym miejscu, ponieważ zasłania nick użytkownika…” | Przełącznik jako okrągła ikona (księżyc / słońce) w nagłówku listy pokoi zamiast przy nicku; 314 testów |
+| 58 | 2026-12-14, 19:09 | „scal test-tryb-ciemny z main i zrób push” | Gałąź `test-tryb-ciemny` (tryb jasny / ciemny) scalona z `main` i wypchnięta |
 
 ## Szczegóły
 
@@ -803,7 +804,14 @@ Prompt: ciemny motyw w porządku, ale przycisk przełączania zasłania nick –
   logowanie, telefon).
 - Dokumentacja: README, `testing.md`.
 
+### 58. Scalenie trybu ciemnego z main (2026-12-14, 19:09)
+
+System: Windows.
+
+- Gałąź `test-tryb-ciemny` (prompty 56–57 i ten wpis) scalona z `main` i wypchnięta na GitHub; wpisy 54–55 o odrzuconej
+  kolorystyce trafiły do `main` razem z nią. Gałąź `test-kolorystyka` zostaje na GitHubie bez zmian.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 i 50–57 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 i 50–58 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).
