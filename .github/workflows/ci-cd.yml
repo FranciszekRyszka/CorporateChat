@@ -267,6 +267,16 @@ jobs:
       - name: deploy/authelia – TLS, OIDC i logowanie przez Authelię w Chromium
         run: python tests/sso_authelia.py
 
+      - name: deploy/authelia – brak błędów w logach Caddy i Authelii
+        working-directory: deploy/authelia
+        # Jedyny oczekiwany błąd: celowo błędne hasło z tests/sso_authelia.py.
+        run: |
+          errors=$(docker compose logs --no-color caddy authelia 2>&1 \
+            | grep -E 'level=(error|fatal)|"level":"(error|fatal)"' \
+            | grep -v "Unsuccessful 1FA authentication attempt by user 'jan'" || true)
+          if [ -n "$errors" ]; then echo "$errors"; exit 1; fi
+          echo "OK    brak błędów w logach Caddy i Authelii"
+
       - name: deploy/authelia – logi i zatrzymanie
         if: ${{ always() }}
         working-directory: deploy/authelia

@@ -338,7 +338,7 @@ zapisywany).
 - **Sieci**: na hoście wystawiony jest tylko Caddy (`127.0.0.1:8443`). Authelia i aplikacja są w sieci wewnętrznej
   bez dostępu do internetu; aplikacja łączy się z Authelią przez Caddy pod publicznym adresem (issuer musi się zgadzać)
   i sprawdza jej certyfikat (`SSL_CERT_FILE`). Nagłówkom `X-Forwarded-*` ufa tylko od adresu Caddy.
-- **Kontenery**: wszystkie bez roota (Caddy i Authelia jako Twój użytkownik – `RUN_AS` w `.env`, aplikacja jako 65532),
+- **Kontenery**: wszystkie bez roota (Caddy i Authelia jako Twój użytkownik – `RUN_UID`/`RUN_GID` w `.env`, aplikacja jako 65532),
   system plików tylko do odczytu, `cap_drop: ALL`, `no-new-privileges`, limity pamięci i procesów, obrazy przypięte do digestu.
 - **Konta** Authelii są w `secrets/authelia/users_database.yml`; kolejne dodasz ze skrótem hasła z
   `docker compose run --rm authelia authelia crypto hash generate pbkdf2 --variant sha512`.

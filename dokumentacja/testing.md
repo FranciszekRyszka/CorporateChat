@@ -43,8 +43,8 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
 | `tests/test_container.py` | 18 | – | Etap 3: konfiguracja serwera w kontenerze (`HOST`, `FORWARDED_ALLOW_IPS`), `/healthz`, `healthcheck.py`, `DATA_DIR`, reguły dla `Dockerfile`, `.dockerignore` i `requirements.lock` |
 | `tests/test_admin.py` | 67 | `security`, 4 × `browser` | Panel administratora: użytkownicy, blokady, hasła tymczasowe |
-| `tests/test_compose.py` | 27 | – | Przykłady Docker Compose: ograniczenia kontenerów, porty tylko na 127.0.0.1, digesty obrazów, brak sekretów w plikach, spójność adresów (Caddy, Authelia, zmienne aplikacji), konfiguracja Authelii wyrenderowana jak przez jej filtr szablonów, `generate_secrets.py` (skróty PBKDF2 zgodne z Authelią, certyfikaty, uprawnienia plików, brak klucza CA) |
-| **Razem** | **364** | | |
+| `tests/test_compose.py` | 28 | – | Przykłady Docker Compose: ograniczenia kontenerów, porty tylko na 127.0.0.1, digesty obrazów, brak sekretów w plikach, spójność adresów (Caddy, Authelia, zmienne aplikacji), konfiguracja Authelii wyrenderowana jak przez jej filtr szablonów, `generate_secrets.py` (skróty PBKDF2 zgodne z Authelią, certyfikaty, uprawnienia plików, brak klucza CA) |
+| **Razem** | **365** | | |
 
 `tests/smoke_container.py` i `tests/sso_authelia.py` nie są zbierane przez pytest – to testy uruchomionych kontenerów
 w potoku CI/CD (test dymny obrazu i logowanie przez Authelię w przykładzie `deploy/authelia/`).
@@ -346,7 +346,7 @@ requeście i ręcznie. Testy są w `.github/workflows/tests.yml`, wywoływanym p
 | **Audyt zależności (pip-audit)** | Skan `requirements.lock` (całe drzewo zależności, z hashami) i `requirements-dev.txt` w bazie PyPI / OSV |
 | **Skan kodu** | Semgrep (`p/python`, `p/owasp-top-ten`, `p/javascript`, `p/xss`, `p/dockerfile`, `p/github-actions`, `p/secrets`; każde znalezisko zatrzymuje potok), Trivy `fs` (zależności, sekrety, konfiguracja; `HIGH`/`CRITICAL` z poprawką), Hadolint (`warning`+). Wyniki SARIF w zakładce *Security* |
 | **Obraz** | Budowanie, Trivy `image` (`HIGH`/`CRITICAL` z poprawką), SBOM CycloneDX, uruchomienie z `--read-only`, `--cap-drop ALL`, `no-new-privileges`, limitami, oczekiwanie na `healthy`, kontrola w kontenerze (UID 65532, brak `/bin/sh` i `pip`, kod tylko do odczytu, brak plików z danymi w `/app`, bazy `0600` w `/data`, `CapEff` = 0) i test dymny `tests/smoke_container.py` (HTTP, CSP, rejestracja, ciasteczko `Secure`, WebSocket) |
-| **Docker Compose** | Ten sam obraz (artefakt): `docker-compose.yml` – start z `--wait` (stan `healthy`) i test dymny; `deploy/authelia/` – `generate_secrets.py`, start Caddy + Authelia + aplikacji, `tests/sso_authelia.py`: certyfikat sprawdzony względem CA przykładu, issuer i PKCE w konfiguracji Authelii, w Chromium logowanie przez Authelię (błędne hasło odrzucone, poprawne + zgoda), sesja czatu i flagi ciasteczka. Logi bez klucza instalacyjnego |
+| **Docker Compose** | Ten sam obraz (artefakt): `docker-compose.yml` – start z `--wait` (stan `healthy`) i test dymny; `deploy/authelia/` – `generate_secrets.py`, start Caddy + Authelia + aplikacji, `tests/sso_authelia.py`: certyfikat sprawdzony względem CA przykładu, issuer i PKCE w konfiguracji Authelii, w Chromium logowanie przez Authelię (błędne hasło odrzucone, poprawne + zgoda), sesja czatu i flagi ciasteczka; logi Caddy i Authelii bez błędów (poza celowo błędnym hasłem). Logi bez klucza instalacyjnego |
 | **Publikacja** (tylko push do `main`, po „Obraz” i „Docker Compose”) | Ten sam obraz (artefakt z zadania „Obraz”) do GHCR z tagami `sha-<commit>` i `main`, podpis cosign (keyless) i SBOM jako atestacja |
 | **Cotygodniowy skan** (poniedziałek) | Trivy na opublikowanym obrazie `main` |
 

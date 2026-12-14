@@ -12,7 +12,7 @@ Tworzy (katalogi 0700, pliki 0600; wyjątek: publiczny certyfikat CA 0644, bo cz
     secrets/tls/            ca.pem (do zaufania w przeglądarce i w aplikacji), cert.pem i key.pem dla Caddy
     secrets/konto-testowe.txt   login i hasło konta testowego
     data/authelia/          baza Authelii (sesje, zgody) – zapis przez kontener
-    .env                    RUN_AS=<uid>:<gid> – Caddy i Authelia działają jako Twój użytkownik, nie root
+    .env                    RUN_UID, RUN_GID – Caddy i Authelia działają jako Twój użytkownik, nie root
 
 Klucz prywatny CA nie jest nigdzie zapisywany: po podpisaniu certyfikatu serwera znika, więc nikt nie wystawi nim
 kolejnych certyfikatów. Dodatkowo CA ma ograniczenie nazw (Name Constraints) do domeny przykładu.
@@ -152,11 +152,11 @@ def write(path: Path, content: str | bytes, mode: int = 0o600) -> None:
     os.chmod(path, mode)  # gdy plik istniał wcześniej z innymi uprawnieniami (umask nie ma tu wpływu)
 
 
-def run_as() -> str:
-    """UID:GID bieżącego użytkownika – na Windows (Docker Desktop) uprawnienia plików nie są sprawdzane."""
+def run_as() -> tuple[int, int]:
+    """UID i GID bieżącego użytkownika – na Windows (Docker Desktop) uprawnienia plików nie są sprawdzane."""
     if hasattr(os, "getuid"):
-        return f"{os.getuid()}:{os.getgid()}"
-    return "1000:1000"
+        return os.getuid(), os.getgid()
+    return 1000, 1000
 
 
 def generate(base: Path, force: bool = False) -> dict[str, str]:
@@ -190,8 +190,10 @@ def generate(base: Path, force: bool = False) -> dict[str, str]:
     for directory in (base / "data", base / "data" / "authelia"):
         directory.mkdir(mode=PRIVATE_DIR, exist_ok=True)
         os.chmod(directory, PRIVATE_DIR)
-    write(base / ".env", f"# Generuje generate_secrets.py – użytkownik, jako który działają Caddy i Authelia.\n"
-                         f"RUN_AS={run_as()}\n")
+    uid, gid = run_as()
+    write(base / ".env", "# Generuje generate_secrets.py – użytkownik, jako który działają Caddy i Authelia\n"
+                         "# (właściciel plików w secrets/ i data/, także katalogów tymczasowych Caddy).\n"
+                         f"RUN_UID={uid}\nRUN_GID={gid}\n")
     return {"user": DEMO_USER, "password": demo_password, "url": f"https://{CHAT_HOST}:{PORT}"}
 
 

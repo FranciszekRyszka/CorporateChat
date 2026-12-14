@@ -113,6 +113,15 @@ def test_ports_are_published_only_on_localhost(file, name, service):
         assert port.startswith("127.0.0.1:"), port
 
 
+def test_caddy_and_authelia_run_as_owner_of_generated_files():
+    expected = re.compile(r"\$\{RUN_UID:\?[^}]+\}:\$\{RUN_GID:\?[^}]+\}")
+    for name in ("caddy", "authelia"):
+        assert expected.fullmatch(STACK["services"][name]["user"])
+    # Katalogi tymczasowe Caddy należą do tego samego użytkownika (domyślnie tmpfs ma właściciela root).
+    for mount in STACK["services"]["caddy"]["tmpfs"]:
+        assert "uid=${RUN_UID}" in mount and "gid=${RUN_GID}" in mount and "mode=0700" in mount
+
+
 def test_third_party_images_are_pinned_to_digest():
     for name in ("caddy", "authelia"):
         assert re.fullmatch(r"[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}", STACK["services"][name]["image"])
@@ -289,7 +298,7 @@ def test_secret_files_are_private(generated):
         if path.is_file():
             expected = 0o644 if path.name == "ca.pem" else 0o600
             assert stat.S_IMODE(path.stat().st_mode) == expected, path
-    assert (base / ".env").read_text().splitlines()[-1] == f"RUN_AS={os.getuid()}:{os.getgid()}"
+    assert (base / ".env").read_text().splitlines()[-2:] == [f"RUN_UID={os.getuid()}", f"RUN_GID={os.getgid()}"]
 
 
 def test_existing_secrets_are_not_overwritten(generated, capsys):

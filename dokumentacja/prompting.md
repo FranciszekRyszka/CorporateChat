@@ -934,6 +934,13 @@ System: macOS.
   9/9). Authelia nie wystartowała: `access_control.default_policy: 'deny'` jest niedozwolone bez reguł (tylko
   `one_factor`/`two_factor`); pozostała konfiguracja (szablony, sekrety, OIDC) przeszła walidację. Poprawka:
   `two_factor` (surowsza; logowanie do czatu określa polityka klienta), test w `test_compose.py`. Drugi push.
+- Drugi przebieg (`9a121cf`): **cały potok zielony** – Authelia, Caddy i aplikacja `healthy`, `tests/sso_authelia.py`
+  12/12 (certyfikat względem CA przykładu, issuer i PKCE, logowanie w Chromium: błędne hasło odrzucone, poprawne +
+  zgoda, powrót jako `jan`, ciasteczko `HttpOnly`/`Secure`/`SameSite=Strict`), publikacja w GHCR. W logach Caddy
+  niegroźne błędy: brak zapisu do `/data` i `/config` (tmpfs należał do roota, Caddy działa jako zwykły użytkownik).
+  Poprawka: `.env` z `RUN_UID`/`RUN_GID` zamiast `RUN_AS`, tmpfs Caddy z `uid`/`gid`/`mode=0700`, nowy krok potoku
+  sprawdzający brak błędów w logach Caddy i Authelii (poza celowo błędnym hasłem), test w `test_compose.py` (28).
+  Trzeci push.
 
 ## Uwagi
 
