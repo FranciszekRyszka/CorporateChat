@@ -68,6 +68,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 61 | 2026-12-14, 19:27 | „Chciałbym, zebyś zeskanował kod jeszcze raz pod kątem ewentualnych podatności i zagrozeń, jeśli jakieś są, nalezałoby je poprawić” | pip-audit, Bandit, Semgrep bez istotnych znalezisk; przegląd ręczny – 5 problemów naprawionych z testami (opis w `naprawa.md`) |
 | 62 | 2026-12-14, 19:38 | „Zrób commit i push. Potem zacznij realizować etap 3 na podstawie pliku implementacja.md” | Commit poprawek z przeglądu bezpieczeństwa i push; realizacja etapu 3: Dockerfile, potok skanowania i budowania obrazu |
 | 63 | 2026-12-14, 19:54 | „Zrób commit i push” | Commit etapu 3 (Dockerfile, potok CI/CD) na `main`, push i sprawdzenie pierwszego przebiegu potoku |
+| 64 | 2026-12-14, 20:16 | „Chciałbym, zebys dodal dodatkowo przykladowy plik docker-compose.yml tak, zeby uzytkownik mogl uruchomic to korzystajac z docker compose. Fajnie jakby byl rowniez przyklad z np. Authelia” | `docker-compose.yml` (sama aplikacja) i przykład `deploy/authelia/` (Caddy + Authelia OIDC + aplikacja) z generatorem sekretów, 27 testów i zadaniem potoku z logowaniem SSO w Chromium |
+| 65 | 2026-12-14, 20:33 | „Zrób commit i push” | Commit przykładów Docker Compose na `main`, push i sprawdzenie potoku (pierwsze uruchomienie stosu z Authelią) |
 
 ## Szczegóły
 
@@ -890,8 +892,46 @@ System: macOS.
   zdrowy, kontrole: UID 65532, brak roota, brak `/bin/sh` i `pip`, kod tylko do odczytu – OK. Zatrzymała go błędna
   kontrola „brak baz, klucza i testów w `/app`”: `any(Path.glob(...) for ...)` sprawdzało generatory (zawsze prawdziwe),
   a nie znalezione pliki. Poprawka: `any(any(glob) ...)`; komunikat `docker exec /bin/sh` wyciszony. Trzeci push.
+- Trzeci przebieg (`b534d8d`): **cały potok zielony** – testy, skan kodu, obraz (8/8 kontroli uprawnień, w tym pliki
+  0600 w `/data` i brak capabilities; test dymny 9/9: `/healthz`, CSP, brak nagłówka `Server`, rejestracja, ciasteczko
+  `HttpOnly`/`Secure`/`SameSite=Strict`, WebSocket, wyłączone `/docs`), publikacja w GHCR jako `sha-b534d8d` i `main`
+  (`sha256:38abb979…1685c`), podpis cosign i SBOM dołączone.
+
+### 64. Docker Compose i przykład z Authelią (2026-12-14, 20:16)
+
+System: macOS.
+
+- `docker-compose.yml` w katalogu głównym: budowanie z `Dockerfile` albo obraz z GHCR (`CORPORATECHAT_IMAGE`), te same
+  ograniczenia co w potoku (`read_only`, `tmpfs`, `cap_drop: ALL`, `no-new-privileges`, limity), port tylko na
+  `127.0.0.1:8000`, dane na wolumenie.
+- `deploy/authelia/`: Caddy 2.11.9 (TLS, reverse proxy) + Authelia 4.39.28 (dostawca OpenID Connect) + aplikacja,
+  pod `https://chat.corporatechat.localhost:8443` i `https://auth.corporatechat.localhost:8443`. Obrazy przypięte do
+  digestu; wszystkie kontenery bez roota; Authelia i aplikacja w sieci wewnętrznej bez internetu, aplikacja łączy się
+  z Authelią przez Caddy i weryfikuje certyfikat (`SSL_CERT_FILE`), `FORWARDED_ALLOW_IPS` = adres Caddy.
+- `generate_secrets.py`: sekrety Authelii, klucz RSA do `id_token`, sekret klienta (Authelia dostaje skrót
+  PBKDF2-SHA512), konto testowe, jednorazowe CA z ograniczeniem nazw (klucz CA nie jest zapisywany) i certyfikat P-384;
+  pliki `0600`, katalogi `0700`, `.gitignore`. Brak sekretów w plikach konfiguracyjnych (`AUTHELIA_*_FILE`, filtr
+  szablonów, `env_file`).
+- Szczegóły Authelii sprawdzone w jej kodzie źródłowym (v4.39.28), bo lokalnie nie ma Dockera: dozwolona domena ciasteczka
+  `corporatechat.localhost`, format skrótu PBKDF2 (zgodny z wektorem z dokumentacji), funkcje szablonów
+  (`secret`, `mindent`, `msquote`), zapis `/app/.healthcheck.env` przerywający start przy systemie plików tylko do
+  odczytu (`server.disable_healthcheck`), `preferred_username` w `id_token` tylko przez `claims_policies`.
+- Testy: `tests/test_compose.py` (27) – m.in. konfiguracja Authelii wyrenderowana jak przez jej filtr szablonów
+  i porównana z ustawieniami aplikacji; razem 364 passed (19 przeglądarkowych). `tests/sso_authelia.py` – pełne
+  logowanie przez Authelię w Chromium – w nowym zadaniu potoku „Docker Compose”; publikacja w GHCR czeka na to zadanie.
+- Semgrep wskazał krzywą P-256 (zmieniona na P-384) i `0o700` przy `chmod` (fałszywy alarm dla katalogów, zapis przez
+  `stat.S_IRWXU`); po poprawkach Semgrep, Trivy i actionlint bez uwag. Dokumentacja: README („Docker Compose”,
+  Authelia w sekcji SSO), `testing.md`.
+
+### 65. Commit i push przykładów Docker Compose (2026-12-14, 20:33)
+
+System: macOS.
+
+- Commit „Docker Compose: przykład podstawowy i z Authelią (OIDC)” bezpośrednio na `main` (zmiany z promptu 64,
+  wynik trzeciego przebiegu z promptu 63 i ten wpis), push i sprawdzenie potoku `CI/CD` – pierwsze uruchomienie
+  zadania „Docker Compose” (lokalnie nie było Dockera).
 
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 i 50–60 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–63 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 i 50–60 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–65 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

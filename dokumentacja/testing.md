@@ -43,9 +43,11 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
 | `tests/test_container.py` | 18 | – | Etap 3: konfiguracja serwera w kontenerze (`HOST`, `FORWARDED_ALLOW_IPS`), `/healthz`, `healthcheck.py`, `DATA_DIR`, reguły dla `Dockerfile`, `.dockerignore` i `requirements.lock` |
 | `tests/test_admin.py` | 67 | `security`, 4 × `browser` | Panel administratora: użytkownicy, blokady, hasła tymczasowe |
-| **Razem** | **337** | | |
+| `tests/test_compose.py` | 27 | – | Przykłady Docker Compose: ograniczenia kontenerów, porty tylko na 127.0.0.1, digesty obrazów, brak sekretów w plikach, spójność adresów (Caddy, Authelia, zmienne aplikacji), konfiguracja Authelii wyrenderowana jak przez jej filtr szablonów, `generate_secrets.py` (skróty PBKDF2 zgodne z Authelią, certyfikaty, uprawnienia plików, brak klucza CA) |
+| **Razem** | **364** | | |
 
-`tests/smoke_container.py` nie jest zbierany przez pytest – to test dymny uruchamianego kontenera w potoku CI/CD.
+`tests/smoke_container.py` i `tests/sso_authelia.py` nie są zbierane przez pytest – to testy uruchomionych kontenerów
+w potoku CI/CD (test dymny obrazu i logowanie przez Authelię w przykładzie `deploy/authelia/`).
 
 Znaczniki są zarejestrowane w `pytest.ini`:
 
@@ -344,7 +346,8 @@ requeście i ręcznie. Testy są w `.github/workflows/tests.yml`, wywoływanym p
 | **Audyt zależności (pip-audit)** | Skan `requirements.lock` (całe drzewo zależności, z hashami) i `requirements-dev.txt` w bazie PyPI / OSV |
 | **Skan kodu** | Semgrep (`p/python`, `p/owasp-top-ten`, `p/javascript`, `p/xss`, `p/dockerfile`, `p/github-actions`, `p/secrets`; każde znalezisko zatrzymuje potok), Trivy `fs` (zależności, sekrety, konfiguracja; `HIGH`/`CRITICAL` z poprawką), Hadolint (`warning`+). Wyniki SARIF w zakładce *Security* |
 | **Obraz** | Budowanie, Trivy `image` (`HIGH`/`CRITICAL` z poprawką), SBOM CycloneDX, uruchomienie z `--read-only`, `--cap-drop ALL`, `no-new-privileges`, limitami, oczekiwanie na `healthy`, kontrola w kontenerze (UID 65532, brak `/bin/sh` i `pip`, kod tylko do odczytu, brak plików z danymi w `/app`, bazy `0600` w `/data`, `CapEff` = 0) i test dymny `tests/smoke_container.py` (HTTP, CSP, rejestracja, ciasteczko `Secure`, WebSocket) |
-| **Publikacja** (tylko push do `main`) | Ten sam obraz (artefakt z zadania „Obraz”) do GHCR z tagami `sha-<commit>` i `main`, podpis cosign (keyless) i SBOM jako atestacja |
+| **Docker Compose** | Ten sam obraz (artefakt): `docker-compose.yml` – start z `--wait` (stan `healthy`) i test dymny; `deploy/authelia/` – `generate_secrets.py`, start Caddy + Authelia + aplikacji, `tests/sso_authelia.py`: certyfikat sprawdzony względem CA przykładu, issuer i PKCE w konfiguracji Authelii, w Chromium logowanie przez Authelię (błędne hasło odrzucone, poprawne + zgoda), sesja czatu i flagi ciasteczka. Logi bez klucza instalacyjnego |
+| **Publikacja** (tylko push do `main`, po „Obraz” i „Docker Compose”) | Ten sam obraz (artefakt z zadania „Obraz”) do GHCR z tagami `sha-<commit>` i `main`, podpis cosign (keyless) i SBOM jako atestacja |
 | **Cotygodniowy skan** (poniedziałek) | Trivy na opublikowanym obrazie `main` |
 
 Szczegóły:
@@ -470,3 +473,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-12-14 | Windows 11 | 314 passed (w tym 18 przeglądarkowych, Edge) | Gałąź `test-tryb-ciemny`: przełącznik motywu jako ikona w nagłówku listy pokoi; test sprawdza brak przycisku przy nicku |
 | 2026-12-14 | macOS 27.2.1 | 319 passed (w tym 19 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Ponowny przegląd bezpieczeństwa (`naprawa.md`): 5 nowych testów – hasło tymczasowe nie dla administratorów, sekrety znikają z panelu po wylogowaniu, `new_password` bez hasła tymczasowego, równoległa archiwizacja, sesja zakończona w trakcie dołączania do czatu; każdy sprawdzony mutacyjnie |
 | 2026-12-14 | macOS 27.2.1 | 337 passed (w tym 19 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Etap 3: nowy `test_container.py` (18), `test_a04_1_server_binds_to_localhost_by_default` dostosowany do `HOST`; `.venv` na wersjach z `requirements.lock` |
+| 2026-12-14 | macOS 27.2.1 | 364 passed (w tym 19 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Przykłady Docker Compose: nowy `test_compose.py` (27); `tests/sso_authelia.py` uruchamiany tylko w potoku (lokalnie brak Dockera) |

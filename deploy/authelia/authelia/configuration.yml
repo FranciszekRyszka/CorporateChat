@@ -1,0 +1,86 @@
+# Authelia 4.39 jako dostawca OpenID Connect dla CorporateChat (przykład: deploy/authelia/docker-compose.yml).
+#
+# Sekrety nie są wpisane w ten plik: proste wartości przychodzą przez zmienne AUTHELIA_*_FILE (docker-compose.yml),
+# a pozostałe filtr szablonów Authelii (X_AUTHELIA_CONFIG_FILTERS=template) wstawia funkcją secret z plików
+# w /secrets, utworzonych przez generate_secrets.py. Opis opcji: https://www.authelia.com/configuration/
+
+server:
+  address: 'tcp://:9091/'
+  # Bez zapisu /app/.healthcheck.env dla wbudowanego HEALTHCHECK obrazu – system plików kontenera jest tylko do
+  # odczytu (błąd zapisu zatrzymałby start). Stan sprawdza healthcheck z docker-compose.yml (/api/health).
+  disable_healthcheck: true
+
+log:
+  level: 'info'
+
+# Sieć „backend” nie ma dostępu do internetu, więc kontrola czasu przez NTP przy starcie jest wyłączona.
+# Ma znaczenie tylko dla kodów TOTP – zegar kontenera pochodzi z hosta.
+ntp:
+  disable_startup_check: true
+
+authentication_backend:
+  # Konta są w pliku (tylko do odczytu w kontenerze) – zmiana i reset hasła przez Authelię są wyłączone.
+  password_change:
+    disable: true
+  password_reset:
+    disable: true
+  file:
+    path: '/secrets/users_database.yml'
+
+# Authelia nie chroni tu żadnych adresów przez reverse proxy (forward auth) – służy wyłącznie jako dostawca OIDC.
+access_control:
+  default_policy: 'deny'
+
+session:
+  cookies:
+    - domain: 'corporatechat.localhost'
+      authelia_url: 'https://auth.corporatechat.localhost:8443'
+      default_redirection_url: 'https://chat.corporatechat.localhost:8443'
+
+# Blokada konta po kolejnych błędnych hasłach (ochrona przed zgadywaniem).
+regulation:
+  max_retries: 5
+  find_time: '2 minutes'
+  ban_time: '10 minutes'
+
+storage:
+  local:
+    path: '/data/db.sqlite3'
+
+# Bez serwera poczty: powiadomienia (np. kod przy rejestracji drugiego składnika) trafiają do pliku
+# /data/notification.txt – podgląd: docker compose exec authelia cat /data/notification.txt
+notifier:
+  filesystem:
+    filename: '/data/notification.txt'
+
+identity_providers:
+  oidc:
+    hmac_secret: {{ secret "/secrets/oidc_hmac_secret" | msquote }}
+    jwks:
+      - key_id: 'corporatechat-example'
+        algorithm: 'RS256'
+        use: 'sig'
+        key: {{ secret "/secrets/oidc_jwks.pem" | mindent 10 "|" | msquote }}
+    # CorporateChat bierze nick z id_token (claim preferred_username). Authelia od wersji 4.39 domyślnie umieszcza
+    # claimy profilu tylko w odpowiedzi UserInfo – ta polityka dokłada je do id_token.
+    claims_policies:
+      corporatechat:
+        id_token: ['preferred_username', 'email', 'name']
+    clients:
+      - client_id: 'corporatechat'
+        client_name: 'CorporateChat'
+        # Skrót PBKDF2-SHA512 – jawny sekret zna tylko aplikacja (secrets/corporatechat.env).
+        client_secret: {{ secret "/secrets/oidc_client_secret.digest" | msquote }}
+        public: false
+        # Przykład: samo hasło. W firmie ustaw 'two_factor' (TOTP, WebAuthn) – aplikacja nie wymaga zmian.
+        authorization_policy: 'one_factor'
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        redirect_uris:
+          - 'https://chat.corporatechat.localhost:8443/auth/sso/callback'
+        scopes: ['openid', 'profile', 'email']
+        response_types: ['code']
+        grant_types: ['authorization_code']
+        token_endpoint_auth_method: 'client_secret_basic'
+        id_token_signed_response_alg: 'RS256'
+        claims_policy: 'corporatechat'

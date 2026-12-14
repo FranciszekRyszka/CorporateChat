@@ -7,7 +7,7 @@ Wersja po audycie bezpieczeństwa: luki z raportu `dokumentacja/owasp.md` są na
 
 - Konta z hasłem i sesja w ciasteczku `HttpOnly`. W bazie jest tylko hash hasła: Argon2id (profil RFC 9106
   „low memory”: 64 MiB, t=3, p=4) z losową solą. Hash ze starszymi parametrami jest przeliczany przy najbliższym logowaniu.
-- Logowanie przez firmowe SSO (OpenID Connect): Keycloak, Authentik i inni dostawcy OIDC.
+- Logowanie przez firmowe SSO (OpenID Connect): Keycloak, Authentik, Authelia (gotowy przykład w Docker Compose) i inni dostawcy OIDC.
 - Panel administratora (`/admin`): wszyscy użytkownicy, blokowanie kont, hasło tymczasowe, spięcie z dostawcą tożsamości,
   liczba wiadomości w archiwum i okres archiwizacji.
 - Pokoje projektowe: domyślnie `general`, `projekt-alpha`, `projekt-beta`; użytkownicy tworzą własne, publiczne lub prywatne.
@@ -66,6 +66,8 @@ static/            # interfejs: czat (index.html, app.js, style.css), panel (adm
 tests/             # testy pytest
 Dockerfile         # obraz: multi-stage, distroless, bez roota (patrz „Docker”)
 .dockerignore      # lista plików dozwolonych w obrazie (bez baz, klucza, testów)
+docker-compose.yml # uruchomienie przez Docker Compose (patrz „Docker Compose”)
+deploy/authelia/   # przykład: Caddy (TLS) + Authelia (logowanie OIDC) + aplikacja w Docker Compose
 requirements.lock  # pełne drzewo zależności z hashami SHA-256 (obraz i CI)
 .github/workflows/ # GitHub Actions: potok CI/CD (ci-cd.yml) i testy (tests.yml)
 .github/dependabot.yml # cotygodniowe aktualizacje akcji, obrazów bazowych i zależności
@@ -131,7 +133,7 @@ Blokady, hasła tymczasowe i archiwum to nowe tabele i nowy plik – istniejące
 | `USERS_DATABASE_URL`, `MESSAGES_DATABASE_URL`, `ARCHIVE_DATABASE_URL` | pliki obok kodu | Adresy baz danych |
 | `ARCHIVE_AFTER_DAYS` | `30` | Po ilu dniach wiadomość trafia do archiwum (w czacie zostaje tylko do odczytu); wartość domyślna – ustawienie z panelu ma pierwszeństwo |
 
-### Logowanie przez SSO (Keycloak, Authentik)
+### Logowanie przez SSO (Keycloak, Authentik, Authelia)
 
 Aplikacja obsługuje dowolnego dostawcę OpenID Connect: przepływ Authorization Code z PKCE (S256), biblioteka Authlib.
 Weryfikowany jest `id_token`: podpis kluczem dostawcy (JWKS), `iss`, `aud` (musi zawierać nasz client_id), `exp`
@@ -184,6 +186,11 @@ OIDC_CLIENT_SECRET=<Client Secret z providera>
 OIDC_PROVIDER_NAME=Authentik
 SECRET_KEY=<losowe 32+ znaków>
 ```
+
+**Authelia** – gotowy, działający przykład w Docker Compose: `deploy/authelia/` (opis w sekcji „Docker Compose”).
+Dwie rzeczy, o których łatwo zapomnieć przy własnej konfiguracji: Authelia 4.39 domyślnie nie umieszcza
+`preferred_username` w `id_token` (potrzebna polityka `claims_policies` z `id_token: ['preferred_username', …]`),
+a domyślna polityka klienta to `two_factor`. `OIDC_ISSUER` to adres Authelii bez końcowego `/`.
 
 **Konta SSO:**
 
@@ -294,6 +301,52 @@ poleceniem `cosign verify` z podsumowania przebiegu w GitHub Actions).
 - Debugowanie: obraz nie ma powłoki – do kontroli plików użyj `docker exec corporatechat python3 -c "..."`
   albo tymczasowo wariantu `gcr.io/distroless/python3-debian13:debug-nonroot`.
 
+### Docker Compose
+
+**Sama aplikacja** – `docker-compose.yml` w katalogu głównym (te same ograniczenia co w `docker run` wyżej):
+
+```bash
+docker compose up -d --build --wait          # http://localhost:8000
+docker compose logs corporatechat            # klucz instalacyjny konta administratora (pierwszy start)
+docker compose down                          # dane zostają na wolumenie corporatechat-data (-v usuwa)
+```
+
+Obraz z GHCR zamiast budowania: `CORPORATECHAT_IMAGE=ghcr.io/franciszekryszka/corporatechat:main docker compose pull`,
+potem `up -d --no-build` z tą samą zmienną.
+
+**Z logowaniem przez Authelię** – `deploy/authelia/`: Caddy (TLS, reverse proxy), Authelia (dostawca OpenID Connect)
+i aplikacja. Przykład lokalny pod adresami `https://chat.corporatechat.localhost:8443` i
+`https://auth.corporatechat.localhost:8443` (Chrome, Edge i Firefox kierują `*.localhost` na 127.0.0.1;
+w Safari dopisz obie nazwy do `/etc/hosts`).
+
+```bash
+python deploy/authelia/generate_secrets.py   # raz: sekrety, certyfikaty, konto testowe (w .venv z requirements.lock)
+cd deploy/authelia
+docker compose up -d --build --wait
+cat secrets/konto-testowe.txt                # login i hasło do Authelii
+```
+
+Na stronie czatu: **Zaloguj przez Authelia** → login i hasło → zgoda na udostępnienie danych → powrót do czatu jako
+użytkownik `jan` (konto SSO). Przeglądarka ostrzeże o certyfikacie, dopóki nie zaimportujesz `secrets/tls/ca.pem`
+jako zaufanego CA (to CA może poświadczać tylko nazwy w `corporatechat.localhost`, a jego klucz prywatny nie jest
+zapisywany).
+
+- **Sekrety** tworzy `generate_secrets.py` w `deploy/authelia/secrets/` (katalogi `0700`, pliki `0600`, w `.gitignore`):
+  sekrety Authelii, klucz RSA do podpisu `id_token`, sekret klienta OIDC (Authelia zna tylko jego skrót PBKDF2-SHA512),
+  `SECRET_KEY` aplikacji. Do plików konfiguracyjnych nie trafia żaden sekret – Authelia czyta je z plików
+  (`AUTHELIA_*_FILE` i filtr szablonów), aplikacja z `env_file`. Ponowne uruchomienie nie nadpisuje sekretów (`--force`).
+- **Sieci**: na hoście wystawiony jest tylko Caddy (`127.0.0.1:8443`). Authelia i aplikacja są w sieci wewnętrznej
+  bez dostępu do internetu; aplikacja łączy się z Authelią przez Caddy pod publicznym adresem (issuer musi się zgadzać)
+  i sprawdza jej certyfikat (`SSL_CERT_FILE`). Nagłówkom `X-Forwarded-*` ufa tylko od adresu Caddy.
+- **Kontenery**: wszystkie bez roota (Caddy i Authelia jako Twój użytkownik – `RUN_AS` w `.env`, aplikacja jako 65532),
+  system plików tylko do odczytu, `cap_drop: ALL`, `no-new-privileges`, limity pamięci i procesów, obrazy przypięte do digestu.
+- **Konta** Authelii są w `secrets/authelia/users_database.yml`; kolejne dodasz ze skrótem hasła z
+  `docker compose run --rm authelia authelia crypto hash generate pbkdf2 --variant sha512`.
+- **Do produkcji**: własna domena zamiast `corporatechat.localhost` (Caddyfile, `configuration.yml`, zmienne
+  `corporatechat` w `docker-compose.yml`), certyfikat z Let's Encrypt (usuń `tls …` i `auto_https …` w Caddyfile,
+  wystaw porty 80/443), `authorization_policy: two_factor`, powiadomienia przez SMTP zamiast pliku, `LOCAL_LOGIN=0`
+  przy pełnym przejściu na SSO.
+
 Tryb deweloperski z automatycznym przeładowaniem:
 
 ```bash
@@ -338,7 +391,10 @@ Potok `.github/workflows/ci-cd.yml` (**CI/CD**) przy każdym pushu do `main` i p
 3. **Obraz** – dopiero gdy 1 i 2 przejdą: budowanie, skan obrazu Trivy (`HIGH`/`CRITICAL` z dostępną poprawką zatrzymują
    potok), uruchomienie z ograniczeniami z sekcji „Docker”, kontrola uprawnień w kontenerze (nie root, brak powłoki i `pip`,
    kod tylko do odczytu, brak capabilities) i test dymny (`tests/smoke_container.py`: HTTP, rejestracja, WebSocket).
-4. **Publikacja** – tylko z `main`: ten sam, sprawdzony obraz trafia do `ghcr.io/franciszekryszka/corporatechat`
+4. **Docker Compose** – oba przykłady na tym samym obrazie: `docker-compose.yml` z testem dymnym oraz
+   `deploy/authelia/` z pełnym logowaniem przez Authelię w Chromium (`tests/sso_authelia.py`: TLS, OIDC, błędne
+   i poprawne hasło, zgoda, sesja czatu).
+5. **Publikacja** – tylko z `main`, po zadaniach 3 i 4: ten sam, sprawdzony obraz trafia do `ghcr.io/franciszekryszka/corporatechat`
    (tagi `sha-<commit>` i `main`), podpisany cosign (bez kluczy, tożsamość OIDC potoku) z dołączonym SBOM (CycloneDX).
 
 Co poniedziałek potok skanuje też opublikowany obraz (nowe CVE w niezmienionym obrazie). Dependabot co tydzień proponuje

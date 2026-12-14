@@ -1,7 +1,7 @@
 """Przygotowanie do uruchomienia w kontenerze (etap 3): konfiguracja serwera, kontrola stanu, nagłówki proxy,
 katalog danych oraz statyczne reguły dla Dockerfile, .dockerignore i requirements.lock.
 
-Sam obraz budują i sprawdzają zadania w .github/workflows/obraz.yml (Hadolint, Trivy, test dymny kontenera);
+Sam obraz budują i sprawdzają zadania w .github/workflows/ci-cd.yml (Hadolint, Trivy, test dymny kontenera);
 te testy działają bez Dockera, więc pilnują reguł także lokalnie i przy każdym uruchomieniu pytest.
 """
 import ipaddress

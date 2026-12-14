@@ -1,0 +1,43 @@
+# CorporateChat w Docker Compose – jedna usługa, dane na wolumenie.
+#
+#   docker compose up -d --build     # zbudowanie obrazu z Dockerfile i start
+#   docker compose logs corporatechat  # klucz instalacyjny konta administratora (pierwszy start)
+#   docker compose ps                # stan „healthy” z HEALTHCHECK obrazu
+#
+# Aplikacja: http://localhost:8000 (port tylko na 127.0.0.1). Obraz ma COOKIE_SECURE=1, a Chrome, Edge i Firefox
+# traktują http://localhost jak bezpieczne źródło, więc logowanie działa. Na serwerze aplikację wystawia
+# reverse proxy z TLS – przykład z Caddy i logowaniem przez Authelię: deploy/authelia/.
+#
+# Obraz z GHCR zamiast budowania (potok CI/CD publikuje go z gałęzi main):
+#   CORPORATECHAT_IMAGE=ghcr.io/franciszekryszka/corporatechat:main docker compose pull
+#   CORPORATECHAT_IMAGE=ghcr.io/franciszekryszka/corporatechat:main docker compose up -d --no-build
+
+name: corporatechat
+
+services:
+  corporatechat:
+    image: ${CORPORATECHAT_IMAGE:-corporatechat:local}
+    build: .
+    restart: unless-stopped
+    # Te same ograniczenia, z którymi obraz jest sprawdzany w potoku CI/CD:
+    read_only: true                 # system plików tylko do odczytu – zapis wyłącznie w /data i /tmp
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]                 # proces nie potrzebuje żadnych uprawnień jądra (port 8000 > 1024)
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 1
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      # Nazwy hostów, pod którymi aplikacja odpowiada (Host header); na serwerze np. chat.firma.pl.
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      # SECRET_KEY nie jest potrzebny: bez niego aplikacja tworzy /data/.secret_key (0600) na wolumenie.
+      # Jeśli chcesz go podać, użyj pliku env z uprawnieniami 0600 (env_file), nie wpisuj go tutaj.
+    volumes:
+      - corporatechat-data:/data    # users.db, messages.db, archive.db i .secret_key
+
+volumes:
+  corporatechat-data:

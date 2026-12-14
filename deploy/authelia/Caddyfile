@@ -1,0 +1,30 @@
+# Caddy: TLS i reverse proxy dla czatu i Authelii (przykład: docker-compose.yml w tym katalogu).
+# Certyfikat z generate_secrets.py; na serwerze z publiczną domeną wystarczy usunąć linię „tls …” i „auto_https …”,
+# a Caddy sam pobierze certyfikat z Let's Encrypt (potrzebne wtedy porty 80 i 443).
+
+{
+	admin off
+	# Caddy działa jako zwykły użytkownik, więc nie słucha na portach < 1024; przekierowanie HTTP → HTTPS
+	# nie jest potrzebne (port HTTP nie jest wystawiony).
+	http_port 8080
+	https_port 8443
+	auto_https disable_redirects
+}
+
+(wspolne) {
+	tls /certs/cert.pem /certs/key.pem
+	# Wersja serwera nie jest ujawniana (aplikacja też nie wysyła nagłówka Server).
+	header -Server
+}
+
+chat.corporatechat.localhost:8443 {
+	import wspolne
+	# Caddy dodaje X-Forwarded-For i X-Forwarded-Proto; aplikacja ufa im tylko od adresu Caddy
+	# (FORWARDED_ALLOW_IPS w docker-compose.yml). WebSocket przechodzi bez dodatkowej konfiguracji.
+	reverse_proxy corporatechat:8000
+}
+
+auth.corporatechat.localhost:8443 {
+	import wspolne
+	reverse_proxy authelia:9091
+}
