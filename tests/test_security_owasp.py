@@ -294,12 +294,13 @@ def test_a04_1_frontend_uses_wss_over_https():
 
 
 def test_a04_1_server_binds_to_localhost_by_default():
+    """`python main.py` bez zmiennej HOST słucha tylko lokalnie; 0.0.0.0 ustawia dopiero obraz Dockera."""
     run_calls = [
         node for node in ast.walk(ast.parse(MAIN_SOURCE))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "run"
     ]
-    hosts = [kw.value.value for call in run_calls for kw in call.keywords if kw.arg == "host"]
-    assert hosts == ["127.0.0.1"]
+    assert len(run_calls) == 1 and ast.unparse(run_calls[0]) == "uvicorn.run(app, **server_options())"
+    assert main.server_options({})["host"] == "127.0.0.1"
 
 
 # --- A05 Injection (XSS: tests/test_security_xss.py) ---------------------------------------------

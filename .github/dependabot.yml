@@ -1,0 +1,25 @@
+# Dependabot: cotygodniowe propozycje aktualizacji (pull requesty). Każda przechodzi pełny potok CI/CD –
+# testy, skanery i test dymny obrazu – zanim trafi do main.
+#
+# requirements.lock (pip z hashami) aktualizuje się poleceniem z nagłówka pliku po zmianie requirements.txt;
+# test tests/test_container.py::test_lock_matches_requirements przypomni o tym w pull requeście Dependabota.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions  # SHA akcji w .github/workflows
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      akcje:
+        patterns: ["*"]
+
+  - package-ecosystem: docker  # digesty obrazów bazowych w Dockerfile
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: pip  # wersje w requirements.txt i requirements-dev.txt
+    directory: /
+    schedule:
+      interval: weekly

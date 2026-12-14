@@ -1,0 +1,7 @@
+# Semgrep (potok CI/CD, zadanie „Skan kodu”). Własny plik zastępuje domyślną listę Semgrepa, więc ją tu powtarzamy.
+:include .gitignore
+.git/
+.trivy-cache/
+# Testy celowo zawierają payloady XSS, hasła testowe i wywołania subprocess – sprawdzają je asercje, nie skaner.
+tests/
+Screeny/

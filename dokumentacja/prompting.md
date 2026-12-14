@@ -67,6 +67,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 60 | 2026-12-14, 19:17 | „zrób commit i push” | Commit z wpisami 59–60 na `main` i push |
 | 61 | 2026-12-14, 19:27 | „Chciałbym, zebyś zeskanował kod jeszcze raz pod kątem ewentualnych podatności i zagrozeń, jeśli jakieś są, nalezałoby je poprawić” | pip-audit, Bandit, Semgrep bez istotnych znalezisk; przegląd ręczny – 5 problemów naprawionych z testami (opis w `naprawa.md`) |
 | 62 | 2026-12-14, 19:38 | „Zrób commit i push. Potem zacznij realizować etap 3 na podstawie pliku implementacja.md” | Commit poprawek z przeglądu bezpieczeństwa i push; realizacja etapu 3: Dockerfile, potok skanowania i budowania obrazu |
+| 63 | 2026-12-14, 19:54 | „Zrób commit i push” | Commit etapu 3 (Dockerfile, potok CI/CD) na `main`, push i sprawdzenie pierwszego przebiegu potoku |
 
 ## Szczegóły
 
@@ -853,9 +854,35 @@ System: macOS.
 
 - Commit „Poprawki z ponownego przeglądu bezpieczeństwa” bezpośrednio na `main` (zmiany z promptu 61 i ten wpis), push
   i sprawdzenie przebiegu w GitHub Actions.
-- Realizacja etapu 3 według `implementacja.md` – opis w kolejnej części tego wpisu.
+- **Etap 3 według `implementacja.md`** (decyzje według rekomendacji z planu):
+  - `requirements.lock` – uniwersalny plik blokady z hashami SHA-256 (uv), instalowany z `--require-hashes` w obrazie
+    i w CI; `.venv` zaktualizowany do tych wersji (m.in. `cryptography` 51.0.1, `pydantic` 2.14.4).
+  - `main.py`: `server_options()` – `HOST` (domyślnie `127.0.0.1`), `FORWARDED_ALLOW_IPS` (nagłówki proxy tylko od
+    zaufanego adresu), jeden worker; `/healthz` (trzy bazy, bez szczegółów błędu). `DATA_DIR` – bazy i `.secret_key`
+    w jednym katalogu (zamiast czterech zmiennych w `ENV`, które Trivy brał za wyciek sekretu).
+  - `Dockerfile`: multi-stage (`python:3.13-slim-trixie` → distroless `python3-debian13:nonroot`), oba obrazy przypięte
+    do digestu (sprawdzone w rejestrze: Python 3.13, UID 65532, brak `/bin/sh`), użytkownik 65532, kod tylko do odczytu,
+    wolumen `/data`, `HEALTHCHECK` przez `healthcheck.py`; `.dockerignore` jako lista dozwolonych plików.
+  - `.github/workflows/ci-cd.yml`: testy (`tests.yml` jako `workflow_call`, Python 3.12/3.13/3.15) i skan kodu (Semgrep,
+    Trivy fs, Hadolint, SARIF) → obraz (build, Trivy image, SBOM, kontener z `--read-only`/`--cap-drop ALL`, kontrola
+    uprawnień, test dymny `tests/smoke_container.py`) → publikacja tylko z `main` (GHCR, cosign keyless, SBOM);
+    cotygodniowy skan opublikowanego obrazu; `.github/dependabot.yml`.
+  - Testy: nowy `tests/test_container.py` (18), dostosowany `test_a04_1_server_binds_to_localhost_by_default`;
+    337 passed (19 przeglądarkowych).
+  - Sprawdzone lokalnie bez Dockera (brak na tym Macu): Hadolint, Trivy `config`/`fs`, Semgrep z regułami potoku,
+    actionlint, zizmor (1 wskazówka `low`), test dymny na serwerze z ustawieniami obrazu. Narzędzia pobrane z weryfikacją
+    sum kontrolnych do katalogu tymczasowego, bez instalacji w systemie. Budowanie obrazu – dopiero w GitHub Actions.
+  - Pliki `implementacja.md` i `kubernetes.md` są w `.gitignore` (decyzja z sesji Windows) – nie commitowane;
+    w `implementacja.md` dopisany lokalnie stan realizacji.
+
+### 63. Commit i push etapu 3 (2026-12-14, 19:54)
+
+System: macOS.
+
+- Commit „Etap 3: bezpieczny obraz Dockera i potok CI/CD” bezpośrednio na `main` (zmiany z promptu 62 i ten wpis),
+  push i sprawdzenie pierwszego przebiegu potoku `CI/CD` (budowanie obrazu po raz pierwszy – lokalnie nie było Dockera).
 
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 i 50–60 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–62 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 i 50–60 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–63 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

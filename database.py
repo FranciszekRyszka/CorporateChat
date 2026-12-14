@@ -16,10 +16,13 @@ from sqlalchemy import Engine, create_engine, event, inspect
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 # Domyślne pliki baz leżą obok kodu, a nie w katalogu, z którego uruchomiono serwer (owasp.md A04-2).
+# DATA_DIR przenosi je (razem z plikiem klucza aplikacji – security.py) do osobnego katalogu, np. wolumenu /data
+# w kontenerze, gdzie kod jest tylko do odczytu. Zmienne *_DATABASE_URL mają pierwszeństwo.
 BASE_DIR = Path(__file__).resolve().parent
-USERS_DATABASE_URL = os.getenv("USERS_DATABASE_URL", f"sqlite:///{(BASE_DIR / 'users.db').as_posix()}")
-MESSAGES_DATABASE_URL = os.getenv("MESSAGES_DATABASE_URL", f"sqlite:///{(BASE_DIR / 'messages.db').as_posix()}")
-ARCHIVE_DATABASE_URL = os.getenv("ARCHIVE_DATABASE_URL", f"sqlite:///{(BASE_DIR / 'archive.db').as_posix()}")
+DATA_DIR = Path(os.getenv("DATA_DIR") or BASE_DIR)
+USERS_DATABASE_URL = os.getenv("USERS_DATABASE_URL", f"sqlite:///{(DATA_DIR / 'users.db').as_posix()}")
+MESSAGES_DATABASE_URL = os.getenv("MESSAGES_DATABASE_URL", f"sqlite:///{(DATA_DIR / 'messages.db').as_posix()}")
+ARCHIVE_DATABASE_URL = os.getenv("ARCHIVE_DATABASE_URL", f"sqlite:///{(DATA_DIR / 'archive.db').as_posix()}")
 
 
 def _make_engine(url: str) -> Engine:

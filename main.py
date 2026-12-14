@@ -13,6 +13,7 @@ import logging
 import os
 import sys
 import threading
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -23,6 +24,7 @@ import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
@@ -32,7 +34,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 import oidc
 import services
-from database import SessionLocal, create_all, get_db
+from database import SessionLocal, archive_engine, create_all, get_db, messages_engine, users_engine
 from models import Room, User
 from schemas import (AdminSetup, ArchiveSettingsIn, Credentials, LoginCredentials, LoginSettingsIn, MemberAdd, MemberOut, MessageCreate,
                      MessageOut, RoomCreate, RoomOut, SsoConfigIn, UserOut)
@@ -534,6 +536,26 @@ def index():
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def _databases_respond() -> bool:
+    try:
+        for engine in (users_engine, messages_engine, archive_engine):
+            with engine.connect() as conn:
+                conn.execute(sql_text("SELECT 1"))
+    except Exception as exc:
+        logger.error("Kontrola stanu: baza nie odpowiada: %r", exc)
+        return False
+    return True
+
+
+@app.get("/healthz", include_in_schema=False)
+def healthz():
+    """Kontrola stanu dla HEALTHCHECK Dockera i sond Kubernetesa: czy odpowiadają wszystkie trzy bazy.
+    Bez szczegółów błędu w odpowiedzi (A10-3) – te trafiają do logu."""
+    if not _databases_respond():
+        return JSONResponse(status_code=503, content={"status": "error"})
+    return {"status": "ok"}
 
 
 def require_local_login() -> None:
@@ -1100,13 +1122,28 @@ def print_new_admin_key() -> None:
 
 if __name__ == "__main__" and sys.argv[1:] == ["admin-key"]:
     print_new_admin_key()
+def server_options(env: Mapping[str, str] = os.environ) -> dict:
+    """Ustawienia Uvicorna dla `python main.py` (także w obrazie Dockera).
+
+    HOST: domyślnie tylko lokalnie; w kontenerze 0.0.0.0 (port wystawia dopiero `docker run -p` / Service).
+    FORWARDED_ALLOW_IPS: adresy reverse proxy, którym wolno podać prawdziwy adres klienta (X-Forwarded-For)
+    i schemat (X-Forwarded-Proto). Nagłówki od innych nadawców są ignorowane – inaczej każdy mógłby podać
+    dowolny adres i ominąć ADMIN_ALLOWED_NETWORKS oraz limity prób logowania. Domyślnie tylko localhost.
+    """
+    return {
+        "host": env.get("HOST", "127.0.0.1"),
+        "port": int(env.get("PORT", "8000")),
+        "ws_max_size": WS_MAX_SIZE,
+        "ssl_certfile": env.get("SSL_CERTFILE"),
+        "ssl_keyfile": env.get("SSL_KEYFILE"),
+        "server_header": False,
+        "proxy_headers": True,
+        "forwarded_allow_ips": env.get("FORWARDED_ALLOW_IPS", "127.0.0.1,::1"),
+        "workers": 1,  # stan w pamięci procesu (WebSocket, limity) – dokumentacja w README, „Ograniczenia”
+    }
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["admin-key"]:
+    print_new_admin_key()
 elif __name__ == "__main__":
-    uvicorn.run(
-        app,
-        host="127.0.0.1",
-        port=int(os.getenv("PORT", "8000")),
-        ws_max_size=WS_MAX_SIZE,
-        ssl_certfile=os.getenv("SSL_CERTFILE"),
-        ssl_keyfile=os.getenv("SSL_KEYFILE"),
-        server_header=False,
-    )
+    uvicorn.run(app, **server_options())

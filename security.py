@@ -84,14 +84,15 @@ def load_secret_key(env: Mapping[str, str] = os.environ, path: Path | None = Non
 
     Klucz podpisuje ciasteczko logowania SSO i szyfruje sekret klienta OIDC zapisany w bazie, więc musi być
     stały między restartami. Plik `.secret_key` (uprawnienia 0600, w .gitignore) leży obok kodu, ścieżkę zmienia
-    SECRET_KEY_FILE. Na serwerze lepiej podać SECRET_KEY z menedżera sekretów.
+    SECRET_KEY_FILE (albo DATA_DIR – wtedy `DATA_DIR/.secret_key`). Na serwerze lepiej podać SECRET_KEY z menedżera sekretów.
     """
     key = env.get("SECRET_KEY", "").strip()
     if key:
         if len(key) < MIN_SECRET_KEY:
             raise RuntimeError(f"SECRET_KEY musi mieć co najmniej {MIN_SECRET_KEY} znaki")
         return key
-    path = path or Path(env.get("SECRET_KEY_FILE", "") or DEFAULT_SECRET_KEY_FILE)
+    path = path or Path(env.get("SECRET_KEY_FILE", "") or (Path(env["DATA_DIR"]) / ".secret_key" if env.get("DATA_DIR")
+                                                         else DEFAULT_SECRET_KEY_FILE))
     if path.exists():
         key = path.read_text(encoding="utf-8").strip()
         if len(key) < MIN_SECRET_KEY:

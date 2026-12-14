@@ -58,12 +58,17 @@ oidc.py            # logowanie SSO (OpenID Connect): konfiguracja, weryfikacja i
 models.py          # modele ORM: users, user_identities, sessions, rooms, room_members, admins, admin_sessions,
                    #   admin_setup_keys, app_settings (baza 1), messages (baza 2)
 schemas.py         # schematy Pydantic odpowiedzi/żądań
-database.py        # dwie bazy: silniki SQLAlchemy i wspólna sesja
+database.py        # trzy bazy: silniki SQLAlchemy i wspólna sesja
+healthcheck.py     # kontrola stanu kontenera (HEALTHCHECK w Dockerfile)
 static/            # interfejs: czat (index.html, app.js, style.css), panel (admin.html, admin.js, admin.css),
                    #   motyw jasny / ciemny (theme.js),
                    #   czcionki Overpass i Overpass Mono serwowane lokalnie (fonts/, licencja OFL)
 tests/             # testy pytest
-.github/workflows/ # GitHub Actions: testy (także przeglądarkowe w Playwright) i audyt zależności
+Dockerfile         # obraz: multi-stage, distroless, bez roota (patrz „Docker”)
+.dockerignore      # lista plików dozwolonych w obrazie (bez baz, klucza, testów)
+requirements.lock  # pełne drzewo zależności z hashami SHA-256 (obraz i CI)
+.github/workflows/ # GitHub Actions: potok CI/CD (ci-cd.yml) i testy (tests.yml)
+.github/dependabot.yml # cotygodniowe aktualizacje akcji, obrazów bazowych i zależności
 dokumentacja/      # raport OWASP, opis testów, historia promptów, założenia projektu
 ```
 
@@ -75,7 +80,7 @@ Wymagany Python 3.10+.
 python -m venv .venv
 .venv\Scripts\activate        # Windows
 # source .venv/bin/activate   # Linux / macOS
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.lock   # dokładnie te wersje co w obrazie i CI
 python main.py
 ```
 
@@ -119,7 +124,10 @@ Blokady, hasła tymczasowe i archiwum to nowe tabele i nowy plik – istniejące
 | `ADMIN_ALLOWED_NETWORKS` | bez ograniczeń | Sieci, z których dostępny jest panel administratora, np. `10.0.0.0/8,192.168.1.0/24`; spoza nich panel odpowiada `404` |
 | `ADMIN_SESSION_MINUTES` | `15` | Bezczynność, po której wygasa sesja panelu (najpóźniej po 4 h od zalogowania) |
 | `SSL_CERTFILE`, `SSL_KEYFILE` | brak | Certyfikat i klucz TLS dla `python main.py` (HTTPS i `wss://` bez reverse proxy) |
+| `HOST` | `127.0.0.1` | Adres, na którym słucha `python main.py`; w obrazie Dockera `0.0.0.0` |
 | `PORT` | `8000` | Port dla `python main.py` |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Adresy reverse proxy, którym wolno podać prawdziwy adres klienta i schemat (`X-Forwarded-For`, `X-Forwarded-Proto`); od innych nadawców te nagłówki są ignorowane |
+| `DATA_DIR` | katalog kodu | Katalog na bazy i plik `.secret_key` (w obrazie `/data`); zmienne `*_DATABASE_URL` i `SECRET_KEY_FILE` mają pierwszeństwo |
 | `USERS_DATABASE_URL`, `MESSAGES_DATABASE_URL`, `ARCHIVE_DATABASE_URL` | pliki obok kodu | Adresy baz danych |
 | `ARCHIVE_AFTER_DAYS` | `30` | Po ilu dniach wiadomość trafia do archiwum (w czacie zostaje tylko do odczytu); wartość domyślna – ustawienie z panelu ma pierwszeństwo |
 
@@ -246,11 +254,45 @@ a w bazie jest tylko jego skrót. Nowy klucz można też wygenerować na serwerz
 
 - Uruchamiaj za reverse proxy z TLS (nginx, Caddy, Traefik) albo z `SSL_CERTFILE` / `SSL_KEYFILE`. Proxy musi przekazywać
   oryginalny nagłówek `Host` (sprawdzane `Origin` i `ALLOWED_HOSTS`) oraz `X-Forwarded-Proto` / `X-Forwarded-For`
-  (Uvicorn ufa im z `127.0.0.1`; inny adres proxy podaj w `--forwarded-allow-ips`).
+  (ufamy im tylko od adresów z `FORWARDED_ALLOW_IPS`, domyślnie `127.0.0.1` – podaj tam adres swojego proxy).
 - Przy uruchomieniu przez `uvicorn main:app` dodaj `--ws-max-size 65536 --no-server-header` (przy `python main.py` są ustawione w kodzie).
 - Limity zapytań i połączenia WebSocket są w pamięci jednego procesu – uruchamiaj jedną instancję (jeden worker)
   albo przenieś limity na proxy / do Redisa.
 - Dziennik audytu (logger `corporatechat.audit`, linie JSON na stderr) kieruj do SIEM; odmowy i limity mają poziom `WARNING`.
+
+### Docker
+
+Obraz (`Dockerfile`) jest budowany w dwóch etapach: zależności instalowane z `requirements.lock` z kontrolą hashy
+w `python:3.13-slim`, a obraz końcowy to **distroless** (`gcr.io/distroless/python3-debian13:nonroot`) – sam Python,
+bez powłoki, menedżera pakietów i `pip`. Aplikacja działa jako użytkownik **65532 (nie root)**, kod jest tylko do odczytu,
+a dane (trzy bazy i `.secret_key`) są na wolumenie `/data`. Obrazy bazowe są przypięte do digestu. `.dockerignore`
+to lista plików dozwolonych – bazy, klucz, `.env`, testy i `.venv` nie trafią do obrazu.
+
+```bash
+docker build -t corporatechat .
+docker run -d --name corporatechat \
+  --read-only --tmpfs /tmp:size=16m \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --pids-limit 256 --memory 512m --cpus 1 \
+  -v corporatechat-data:/data -p 127.0.0.1:8000:8000 \
+  -e SECRET_KEY="$(openssl rand -base64 48)" \
+  corporatechat
+```
+
+Obraz opublikowany przez potok: `docker pull ghcr.io/franciszekryszka/corporatechat:main` (podpis sprawdzisz
+poleceniem `cosign verify` z podsumowania przebiegu w GitHub Actions).
+
+- Na serwerze dodaj `-e ALLOWED_HOSTS=chat.firma.pl` i `-e FORWARDED_ALLOW_IPS=<adres reverse proxy>`. TLS kończy się
+  na proxy; obraz ma `COOKIE_SECURE=1`, więc ciasteczka sesji idą tylko przez HTTPS.
+- `SECRET_KEY` przekazuj z menedżera sekretów (np. `--env-file` z uprawnieniami `0600`, Docker/Kubernetes secrets),
+  nigdy przez `Dockerfile`. Bez niej klucz powstaje w `/data/.secret_key`.
+- Konto administratora: klucz instalacyjny pojawia się w `docker logs` przy pierwszym starcie. Jeśli logi kontenera
+  trafiają do zewnętrznego systemu, wygeneruj nowy klucz poleceniem `docker exec corporatechat python3 main.py admin-key`
+  i użyj go od razu.
+- `HEALTHCHECK` sprawdza `/healthz` (czy odpowiadają trzy bazy); `docker ps` pokazuje stan `healthy`.
+- Jedna instancja na jeden wolumen – SQLite nie obsługuje kilku serwerów na tych samych plikach (patrz „Ograniczenia”).
+- Debugowanie: obraz nie ma powłoki – do kontroli plików użyj `docker exec corporatechat python3 -c "..."`
+  albo tymczasowo wariantu `gcr.io/distroless/python3-debian13:debug-nonroot`.
 
 Tryb deweloperski z automatycznym przeładowaniem:
 
@@ -283,14 +325,24 @@ wtedy usuń znacznik i zaktualizuj `owasp.md`. Obecnie wszystkie luki są napraw
 Testy przeglądarkowe (`-m browser`) używają Chromium z Playwrighta, a gdy go nie ma – zainstalowanego Edge lub Chrome
 (`python -m playwright install chromium`, jeśli nie ma żadnej). Bez przeglądarki są pomijane.
 
-Skan zależności pod kątem znanych podatności: `pip-audit -r requirements.txt -r requirements-dev.txt`.
+Skan zależności pod kątem znanych podatności: `pip-audit --require-hashes -r requirements.lock` i `pip-audit -r requirements-dev.txt`.
 
 ### GitHub Actions
 
-`.github/workflows/tests.yml` uruchamia przy każdym pushu do `main` i pull requeście wszystkie testy – także przeglądarkowe
-w Chromium (Playwright) – na Pythonie 3.12 i 3.15 oraz `pip-audit`. W CI brak przeglądarki jest błędem, a nie pominięciem testów;
-z nieudanych testów przeglądarkowych zapisywane są ślady Playwrighta (artefakt `wyniki-testow-python-<wersja>`).
-Opis: `dokumentacja/testing.md`, sekcja „Ciągła integracja”.
+Potok `.github/workflows/ci-cd.yml` (**CI/CD**) przy każdym pushu do `main` i pull requeście:
+
+1. **Testy** (`tests.yml`): wszystkie testy – także przeglądarkowe w Chromium (Playwright) – na Pythonie 3.12, 3.13 (wersja
+   z obrazu) i 3.15, na zależnościach z `requirements.lock`, oraz `pip-audit`. Brak przeglądarki jest błędem, a nie pominięciem.
+2. **Skan kodu**, równolegle z testami: Semgrep (SAST: Python, JS – XSS, Dockerfile, workflow, sekrety), Trivy (podatne
+   zależności, sekrety, błędna konfiguracja) i Hadolint. Wyniki w zakładce *Security → Code scanning*.
+3. **Obraz** – dopiero gdy 1 i 2 przejdą: budowanie, skan obrazu Trivy (`HIGH`/`CRITICAL` z dostępną poprawką zatrzymują
+   potok), uruchomienie z ograniczeniami z sekcji „Docker”, kontrola uprawnień w kontenerze (nie root, brak powłoki i `pip`,
+   kod tylko do odczytu, brak capabilities) i test dymny (`tests/smoke_container.py`: HTTP, rejestracja, WebSocket).
+4. **Publikacja** – tylko z `main`: ten sam, sprawdzony obraz trafia do `ghcr.io/franciszekryszka/corporatechat`
+   (tagi `sha-<commit>` i `main`), podpisany cosign (bez kluczy, tożsamość OIDC potoku) z dołączonym SBOM (CycloneDX).
+
+Co poniedziałek potok skanuje też opublikowany obraz (nowe CVE w niezmienionym obrazie). Dependabot co tydzień proponuje
+aktualizacje akcji, obrazów bazowych i zależności. Opis: `dokumentacja/testing.md`, sekcja „Ciągła integracja”.
 
 ## API
 

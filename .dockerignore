@@ -1,0 +1,20 @@
+# Lista DOZWOLONYCH plików (wszystko inne jest wykluczone). Bez niej do kontekstu budowania trafiłyby bazy z danymi
+# (users.db, messages.db, archive.db), klucz aplikacji (.secret_key), .env, .venv, .git, testy i zrzuty ekranu.
+# Nowy plik aplikacji trzeba tu dopisać – a test tests/test_container.py pilnuje, żeby nie trafił tu plik z danymi.
+*
+!main.py
+!database.py
+!models.py
+!schemas.py
+!services.py
+!security.py
+!oidc.py
+!healthcheck.py
+!static/
+!requirements.lock
+# Nawet w dozwolonych katalogach – na wszelki wypadek:
+**/__pycache__
+**/*.db
+**/.secret_key
+**/.env
+**/.DS_Store

@@ -41,8 +41,11 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | `tests/test_security_owasp.py` | 75 | `security` | Znaleziska z `owasp.md` (A01–A10) |
 | `tests/test_security_xss.py` | 82 | `security`, 4 × `browser` | Cross-Site Scripting (czat i panel administratora) |
 | `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
+| `tests/test_container.py` | 18 | – | Etap 3: konfiguracja serwera w kontenerze (`HOST`, `FORWARDED_ALLOW_IPS`), `/healthz`, `healthcheck.py`, `DATA_DIR`, reguły dla `Dockerfile`, `.dockerignore` i `requirements.lock` |
 | `tests/test_admin.py` | 67 | `security`, 4 × `browser` | Panel administratora: użytkownicy, blokady, hasła tymczasowe |
-| **Razem** | **319** | | |
+| **Razem** | **337** | | |
+
+`tests/smoke_container.py` nie jest zbierany przez pytest – to test dymny uruchamianego kontenera w potoku CI/CD.
 
 Znaczniki są zarejestrowane w `pytest.ini`:
 
@@ -331,13 +334,18 @@ Fixture `panel_sso` wyłącza na czas testu dostawcę ze zmiennych środowiskowy
 
 ## Ciągła integracja (GitHub Actions)
 
-Plik `.github/workflows/tests.yml` uruchamia testy przy każdym pushu do `main`, przy każdym pull requeście
-i ręcznie (zakładka **Actions** → **Testy** → **Run workflow**).
+Główny potok to `.github/workflows/ci-cd.yml` (**CI/CD**): uruchamia się przy każdym pushu do `main`, przy każdym pull
+requeście i ręcznie. Testy są w `.github/workflows/tests.yml`, wywoływanym przez potok (`workflow_call`; ręcznie:
+**Actions** → **Testy** → **Run workflow**). Obraz Dockera powstaje dopiero, gdy testy i skan kodu przejdą.
 
 | Zadanie | Co robi |
 |---|---|
-| **Testy (Python 3.12)** i **Testy (Python 3.15)** | Ubuntu 24.04, zależności z `requirements-dev.txt`, Chromium dla Playwrighta (`playwright install --with-deps chromium`). Dwa kroki: testy bez przeglądarki (`-m "not browser"`) i przeglądarkowe (`-m browser`) – drugi wykonuje się także po błędzie pierwszego. Wersje Pythona odpowiadają komputerom z Windows (3.12) i macOS (3.15) |
-| **Audyt zależności (pip-audit)** | Skan `requirements*.txt` w bazie znanych podatności PyPI / OSV |
+| **Testy (Python 3.12 / 3.13 / 3.15)** | Ubuntu 24.04, zależności z `requirements.lock` (`--require-hashes`, te same wersje co w obrazie) i `requirements-dev.txt`, Chromium dla Playwrighta. Dwa kroki: testy bez przeglądarki (`-m "not browser"`) i przeglądarkowe (`-m browser`) – drugi wykonuje się także po błędzie pierwszego. 3.12 – Windows, 3.13 – obraz Dockera, 3.15 – macOS |
+| **Audyt zależności (pip-audit)** | Skan `requirements.lock` (całe drzewo zależności, z hashami) i `requirements-dev.txt` w bazie PyPI / OSV |
+| **Skan kodu** | Semgrep (`p/python`, `p/owasp-top-ten`, `p/javascript`, `p/xss`, `p/dockerfile`, `p/github-actions`, `p/secrets`; każde znalezisko zatrzymuje potok), Trivy `fs` (zależności, sekrety, konfiguracja; `HIGH`/`CRITICAL` z poprawką), Hadolint (`warning`+). Wyniki SARIF w zakładce *Security* |
+| **Obraz** | Budowanie, Trivy `image` (`HIGH`/`CRITICAL` z poprawką), SBOM CycloneDX, uruchomienie z `--read-only`, `--cap-drop ALL`, `no-new-privileges`, limitami, oczekiwanie na `healthy`, kontrola w kontenerze (UID 65532, brak `/bin/sh` i `pip`, kod tylko do odczytu, brak plików z danymi w `/app`, bazy `0600` w `/data`, `CapEff` = 0) i test dymny `tests/smoke_container.py` (HTTP, CSP, rejestracja, ciasteczko `Secure`, WebSocket) |
+| **Publikacja** (tylko push do `main`) | Ten sam obraz (artefakt z zadania „Obraz”) do GHCR z tagami `sha-<commit>` i `main`, podpis cosign (keyless) i SBOM jako atestacja |
+| **Cotygodniowy skan** (poniedziałek) | Trivy na opublikowanym obrazie `main` |
 
 Szczegóły:
 
@@ -346,11 +354,15 @@ Szczegóły:
   (do obejrzenia w https://trace.playwright.dev).
 - Artefakt `nagrania-testow-python-<wersja>` (14 dni): filmy `.webm` ze wszystkich testów przeglądarkowych, także udanych
   (`PLAYWRIGHT_VIDEO_DIR`). Link do pobrania i lista plików są w podsumowaniu przebiegu (zakładka **Summary**).
-- Bezpieczeństwo potoku: uprawnienia tylko do odczytu (`contents: read`), akcje przypięte do pełnych SHA commitów,
+- Bezpieczeństwo potoku: domyślnie tylko odczyt (`contents: read`); `security-events: write` ma tylko skan kodu,
+  `packages: write` i `id-token: write` – tylko publikacja, uruchamiana wyłącznie z `main` (pull requesty nie publikują).
+  Skanery jako obrazy przypięte do digestu, skan obrazu z pliku (bez gniazda Dockera), akcje przypięte do pełnych SHA commitów,
   `persist-credentials: false`, limit czasu zadań, brak sekretów – testy używają własnego testowego dostawcy OIDC i tymczasowych baz.
 - Pamięć podręczna: paczki pip (klucz: `requirements*.txt`) i przeglądarki Playwright (klucz: `requirements-dev.txt`).
 - Nowy push do tej samej gałęzi przerywa poprzednie uruchomienie (`concurrency`).
-- Plik sprawdzony `actionlint` 1.7.12; kroki testowe odtworzone lokalnie z tymi samymi zmiennymi (2026-12-13, macOS).
+- Pliki sprawdzone `actionlint` 1.7.12 i `zizmor` 1.33.1 (jedna wskazówka `low`: składnia `$/` zamiast `./` dla workflow
+  z tego repozytorium – bez wpływu na bezpieczeństwo). Lokalnie (2026-12-14, macOS, bez Dockera): Hadolint 2.16.1 i Trivy
+  `config` na `Dockerfile` bez uwag, Semgrep z regułami potoku – 0 znalezisk, test dymny na serwerze z ustawieniami obrazu.
 
 ### Nagrania testów przeglądarkowych
 
@@ -457,3 +469,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-12-14 | Windows 11 | 314 passed (w tym 18 przeglądarkowych, Edge) | Gałąź `test-tryb-ciemny`: tryb jasny / ciemny w oryginalnej kolorystyce; nowy `test_theme_toggle_switches_and_is_remembered` (przełączenie, zmiana kolorów, zapamiętanie po odświeżeniu, przełącznik w czacie) |
 | 2026-12-14 | Windows 11 | 314 passed (w tym 18 przeglądarkowych, Edge) | Gałąź `test-tryb-ciemny`: przełącznik motywu jako ikona w nagłówku listy pokoi; test sprawdza brak przycisku przy nicku |
 | 2026-12-14 | macOS 27.2.1 | 319 passed (w tym 19 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Ponowny przegląd bezpieczeństwa (`naprawa.md`): 5 nowych testów – hasło tymczasowe nie dla administratorów, sekrety znikają z panelu po wylogowaniu, `new_password` bez hasła tymczasowego, równoległa archiwizacja, sesja zakończona w trakcie dołączania do czatu; każdy sprawdzony mutacyjnie |
+| 2026-12-14 | macOS 27.2.1 | 337 passed (w tym 19 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Etap 3: nowy `test_container.py` (18), `test_a04_1_server_binds_to_localhost_by_default` dostosowany do `HOST`; `.venv` na wersjach z `requirements.lock` |

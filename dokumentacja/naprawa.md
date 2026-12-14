@@ -224,8 +224,9 @@ Trzy znaleziska są naprawione „częściowo” – kod robi swoją część, r
 - **A04-1 TLS:** reverse proxy (nginx, Caddy, Traefik) z certyfikatem albo `SSL_CERTFILE`/`SSL_KEYFILE`; `ALLOWED_HOSTS`
   z nazwą serwera; `COOKIE_SECURE=1`.
 - **A04-2 Dane w spoczynku:** szyfrowanie wolumenu (BitLocker / LUKS / FileVault), kopie zapasowe baz z kontrolą dostępu.
-- **A03-1 Łańcuch dostaw:** plik blokady ze skrótami dla zależności pośrednich (`pip-compile --generate-hashes` lub
-  `uv lock`), Dependabot i `pip-audit` w CI.
+- **A03-1 Łańcuch dostaw:** zrobione w etapie 3 – `requirements.lock` z hashami SHA-256 całego drzewa zależności
+  (obraz Dockera i testy w CI instalują go z `--require-hashes`), Dependabot, `pip-audit` i Trivy w potoku CI/CD,
+  obrazy bazowe i narzędzia przypięte do digestu, opublikowany obraz podpisany (cosign) z SBOM.
 
 Ograniczenia architektury (opisane w README): limity zapytań i połączenia WebSocket są w pamięci jednego procesu –
 przy kilku instancjach trzeba je przenieść na proxy lub do Redisa; okres retencji usuniętych wiadomości trzeba ustalić
