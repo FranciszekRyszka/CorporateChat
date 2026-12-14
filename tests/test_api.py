@@ -45,6 +45,19 @@ def test_login_and_logout(client):
     assert client.get("/auth/me").status_code == 401
 
 
+def test_password_cannot_be_changed_at_login_without_temporary_password(client):
+    """`new_password` działa tylko po nadaniu hasła tymczasowego – zwykłe logowanie go nie ignoruje po cichu."""
+    register(client, "ala")
+    client.cookies.clear()
+    res = client.post("/auth/login", json={"username": "ala", "password": TEST_PASSWORD, "new_password": "Inne-Haslo-Ali-99"})
+    assert res.status_code == 422 and "hasła tymczasowego" in res.json()["detail"]
+    assert "set-cookie" not in res.headers
+    assert client.post("/auth/login", json={"username": "ala", "password": TEST_PASSWORD}).status_code == 200
+    # Przy złym haśle odpowiedź ta sama co zawsze (bez zdradzania, czy konto istnieje).
+    res = client.post("/auth/login", json={"username": "ala", "password": "zle-haslo-123", "new_password": "Inne-Haslo-Ali-99"})
+    assert res.status_code == 401
+
+
 def test_invalid_and_reserved_usernames(client):
     assert register(client, "").status_code == 422
     assert register(client, "zła spacja").status_code == 422

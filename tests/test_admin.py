@@ -471,13 +471,28 @@ def test_temporary_password_expires(client):
 
 
 def test_temporary_password_is_required_before_panel_login(client):
+    """Obrona w głąb: panel nie wpuszcza z hasłem tymczasowym, choć panel nie nadaje go już administratorom."""
     admin_headers("drugi")
-    temporary = issue_temporary_password(client, "drugi")
-    res = client.post("/admin/api/login", json={"username": "drugi", "password": temporary})
+    with SessionLocal() as db:
+        user = services._find_user(db, "drugi")
+        user.password_hash = services.hash_password("Tymczasowe-Haslo-12!")
+        db.add(TemporaryPassword(user_id=user.id, expires_at=services.utcnow() + services.TEMPORARY_PASSWORD_TTL))
+        db.commit()
+    res = client.post("/admin/api/login", json={"username": "drugi", "password": "Tymczasowe-Haslo-12!"})
     assert res.status_code == 403 and "logowaniu do czatu" in res.json()["detail"]
 
 
-@pytest.mark.parametrize(("username", "code"), [("szef", 403), ("jan.kowalski", 409)])
+def test_temporary_password_not_for_other_admins(client):
+    """Znając hasło tymczasowe, administrator mógłby działać jako inny administrator (cudze nazwisko w audycie)."""
+    admin_headers("drugi")
+    res = client.post("/admin/api/users/drugi/temporary-password", headers=admin_headers("szef"))
+    assert res.status_code == 409 and "admin-key" in res.json()["detail"]
+    with SessionLocal() as db:
+        assert db.get(TemporaryPassword, services._find_user(db, "drugi").id) is None
+    assert client.post("/admin/api/login", json={"username": "drugi", "password": ADMIN_PASSWORD}).status_code == 200
+
+
+@pytest.mark.parametrize(("username", "code"), [("szef", 403), ("jan.kowalski", 409)], ids=["siebie", "sso"])
 def test_temporary_password_not_for_self_or_sso(client, idp, username, code):
     sso_login(client)
     res = client.post(f"/admin/api/users/{username}/temporary-password", headers=admin_headers())
@@ -721,3 +736,35 @@ def test_admin_blocks_user_and_issues_temporary_password_in_browser(live_server,
     assert chat.text_content("#me") == "ala"
     assert chat.evaluate("() => window.__xss") is None
 
+
+
+@pytest.mark.browser
+def test_one_time_secrets_disappear_after_panel_logout(live_server, open_page):
+    """Hasło tymczasowe i klucz dla nowego administratora nie zostają w stronie po wylogowaniu – kolejna osoba
+    logująca się w tej przeglądarce nie może ich zobaczyć."""
+    as_user("ala")
+    admin_headers("szef")
+    panel = open_page(live_server + "/admin", "panel")
+    panel.accept_dialogs = True
+
+    def log_in():
+        panel.wait_for_selector("#adminLogin:not(.hidden)")
+        panel.fill("#loginUsername", "szef")
+        panel.fill("#loginPassword", ADMIN_PASSWORD)
+        panel.click("#adminLogin button[type=submit]")
+        panel.wait_for_selector("#panel:not(.hidden)")
+
+    log_in()
+    panel.locator("#usersTable tr", has_text="ala").get_by_role("button", name="Hasło tymczasowe").click()
+    panel.wait_for_selector("#tempPasswordBox:not(.hidden)")
+    temporary = panel.text_content("#tempPassword")
+    panel.click("#newSetupKey")
+    panel.wait_for_selector("#newKeyBox:not(.hidden)")
+    key = panel.text_content("#newKey")
+    assert temporary and key
+
+    panel.click("#adminLogout")
+    log_in()
+    assert panel.locator("#tempPasswordBox").is_hidden() and panel.locator("#newKeyBox").is_hidden()
+    page_text = panel.evaluate("() => document.body.textContent")
+    assert temporary not in page_text and key not in page_text

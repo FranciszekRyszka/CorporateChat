@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -283,6 +284,10 @@ def authenticate(db: Session, username: str | None, password: str | None, new_pa
         db.delete(temporary)
         db.commit()
         return user
+    if new_password is not None:
+        # Bez hasła tymczasowego hasła nie zmienia się przy logowaniu – inaczej żądanie „zmieniające” hasło
+        # kończyłoby się zwykłym logowaniem, a dziennik audytu zapisałby zmianę, której nie było.
+        raise ValidationError("Hasło zmienia się przy logowaniu tylko po nadaniu hasła tymczasowego")
     if password_needs_rehash(user.password_hash):
         # Hash ze starszymi parametrami przeliczamy teraz, póki znamy hasło – w bazie nie zostają słabe hashe.
         user.password_hash = hash_password(password)
@@ -568,6 +573,11 @@ def issue_temporary_password(db: Session, admin_id: int, username: str | None) -
     user = _managed_user(db, admin_id, username, "Własne hasło zmienia się przy logowaniu, nie w panelu")
     if db.scalar(select(UserIdentity.id).where(UserIdentity.user_id == user.id)) is not None:
         raise Conflict("Konto logowane przez SSO – hasło zmienia się u dostawcy tożsamości")
+    if is_admin(db, user.id):
+        # Znając hasło tymczasowe, administrator mógłby zalogować się jako inny administrator i działać pod jego
+        # nazwiskiem (dziennik audytu przypisałby mu cudze zmiany). Dostęp odzyskuje się kluczem: `python main.py admin-key`.
+        raise Conflict("Konto administratora – hasła tymczasowego nie można nadać. Dostęp odzyskuje się nowym kontem "
+                       "z klucza instalacyjnego (python main.py admin-key na serwerze)")
     password = validate_password(_generate_temporary_password(), user.username)
     user.password_hash = hash_password(password)
     expires_at = utcnow() + TEMPORARY_PASSWORD_TTL
@@ -812,8 +822,20 @@ def message_to_dict(message: Message | ArchivedMessage) -> dict:
 
 # --- Archiwum ------------------------------------------------------------------------------------
 
+# Archiwizację uruchamiają: start serwera, zadanie co godzinę, zmiana okresu w panelu i usunięcie pokoju – czasem
+# równocześnie. Bez blokady dwa wątki zapisałyby do archiwum tę samą wiadomość, a drugi dostałby IntegrityError.
+# Blokada w procesie wystarcza, bo aplikacja działa jako jeden proces (dokumentacja/kubernetes.md, sekcja 3).
+_archive_lock = threading.Lock()
+
+
 def _move_to_archive(db: Session, messages: list[Message], reason: str, room_names: dict[int, str],
                      deleted_by: int | None = None) -> None:
+    with _archive_lock:
+        _move_to_archive_locked(db, messages, reason, room_names, deleted_by)
+
+
+def _move_to_archive_locked(db: Session, messages: list[Message], reason: str, room_names: dict[int, str],
+                            deleted_by: int | None) -> None:
     """Przenosi wiadomości do archive.db: najpierw zapis w archiwum, potem usunięcie z bazy wiadomości.
 
     To dwie bazy bez wspólnej transakcji, więc kolejność gwarantuje, że wiadomość nie zginie: po awarii między

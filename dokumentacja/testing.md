@@ -33,16 +33,16 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 |---|---|---|---|
 | `tests/conftest.py` | – | – | Tymczasowe bazy, fixture `client` (TestClient), `idp` (testowy dostawca OIDC), `live_server`, `browser`, `open_page`, helpery `as_user()`, `forged_identity()`, `session_cookie()` |
 | `tests/fake_idp.py` | – | – | Testowy dostawca OpenID Connect zamiast Keycloaka / Authentika |
-| `tests/test_api.py` | 22 | – | REST API, konta i sesje, złożoność haseł, reguły biznesowe, pokoje prywatne |
+| `tests/test_api.py` | 23 | – | REST API, konta i sesje, złożoność haseł, reguły biznesowe, pokoje prywatne |
 | `tests/test_databases.py` | 6 | – | Podział danych na `users.db`, `messages.db` i `archive.db`, przechowywanie haseł i tokenów |
-| `tests/test_archive.py` | 23 | 1 × `browser` | Archiwum wiadomości: wiek, usunięte pokoje, historia tylko do odczytu, odporność na awarię, okres archiwizacji ustawiany w panelu |
-| `tests/test_websocket.py` | 7 | – | Czat na żywo przez WebSocket |
+| `tests/test_archive.py` | 24 | 1 × `browser` | Archiwum wiadomości: wiek, usunięte pokoje, historia tylko do odczytu, odporność na awarię, okres archiwizacji ustawiany w panelu |
+| `tests/test_websocket.py` | 8 | – | Czat na żywo przez WebSocket |
 | `tests/test_ui.py` | 8 | 8 × `browser` | Interfejs czatu w przeglądarce: zakładanie konta z powtórzeniem hasła, komunikaty o regułach hasła, wiadomości z archiwum, przełącznik trybu jasnego / ciemnego |
 | `tests/test_security_owasp.py` | 75 | `security` | Znaleziska z `owasp.md` (A01–A10) |
 | `tests/test_security_xss.py` | 82 | `security`, 4 × `browser` | Cross-Site Scripting (czat i panel administratora) |
 | `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
-| `tests/test_admin.py` | 65 | `security`, 3 × `browser` | Panel administratora: użytkownicy, blokady, hasła tymczasowe |
-| **Razem** | **314** | | |
+| `tests/test_admin.py` | 67 | `security`, 4 × `browser` | Panel administratora: użytkownicy, blokady, hasła tymczasowe |
+| **Razem** | **319** | | |
 
 Znaczniki są zarejestrowane w `pytest.ini`:
 
@@ -77,6 +77,7 @@ Aplikacja ustala tożsamość wyłącznie z sesji (owasp.md A07-1), więc testy 
 **`test_api.py`** – strona główna i pliki `static/`, pokoje domyślne, rejestracja (z zalogowaniem), logowanie i wylogowanie,
 niepoprawne i zastrzeżone nicki, zasady haseł (długość, hasło inne niż nick, po 2 wielkie i małe litery, cyfry i znaki
 specjalne – komunikat mówi, czego brakuje; polskie litery się liczą, spacja nie), tworzenie pokoju i jego walidacja, uprawnienia do usuwania pokoju,
+zmiana hasła przy logowaniu (`new_password`) odrzucana bez hasła tymczasowego,
 pisanie tylko przez członków, walidacja wiadomości, wiadomości wielowierszowe i emoji złożone, stronicowanie historii,
 uprawnienia do usuwania wiadomości, pokój prywatny i zaproszenie.
 
@@ -92,12 +93,14 @@ nie dubluje ani nie gubi wiadomości; archiwizacja przy starcie aplikacji; staty
 Okres archiwizacji z panelu: skrócenie (np. do 14 dni) przenosi starsze wiadomości od razu i trafia do dziennika audytu;
 ustawienie przetrwa restart i działa przy kolejnych archiwizacjach; wydłużenie nie przywraca wiadomości z archiwum;
 zakres 1–3650 dni z komunikatem po polsku (także dla ułamka), tekst / `true` / brak wartości odrzucane; zmiana wymaga
-tego samego `Origin`; uszkodzona wartość w bazie – powrót do `ARCHIVE_AFTER_DAYS`.
+tego samego `Origin`; uszkodzona wartość w bazie – powrót do `ARCHIVE_AFTER_DAYS`. Równoległa archiwizacja (4 wątki)
+kończy się bez błędu i bez duplikatów.
 Daty przestawiane w teście bezpośrednio w `messages.db` (`make_old`) – bez czekania 30 dni.
 
 **`test_websocket.py`** – historia po połączeniu i broadcast, odrzucenie pustej i binarnej wiadomości, zdarzenia z REST
 widoczne w WebSocket (nowa i usunięta wiadomość), powiadomienie o usunięciu pokoju, zamknięcie połączenia po wylogowaniu
-(`4401`), odrzucenie nieistniejącego pokoju (`4404`) i braku lub nieważnej sesji (`4401`).
+(`4401`), zamknięcie połączenia, gdy sesja skończyła się w trakcie dołączania (np. blokada konta w tej samej chwili),
+odrzucenie nieistniejącego pokoju (`4404`) i braku lub nieważnej sesji (`4401`).
 
 **`test_ui.py`** (przeglądarka) – zakładanie konta wymaga dwukrotnego wpisania hasła: przy różnych hasłach konto nie powstaje
 i powtórzenie trzeba wpisać od nowa, przy zgodnych konto powstaje i użytkownik jest zalogowany; po wylogowaniu i po
@@ -310,7 +313,7 @@ więc testy przeglądarkowe sprawdzają też zachowanie ciasteczek `SameSite` pr
 
 Test `wrong-audience` wykrył, że Authlib domyślnie nie sprawdza `aud` (opis w `owasp.md`, „Status naprawy”).
 
-## `test_admin.py` (64 testy) – panel administratora
+## `test_admin.py` (67 testów) – panel administratora
 
 | Grupa | Testy | Co sprawdzają |
 |---|---|---|
@@ -319,9 +322,9 @@ Test `wrong-audience` wykrył, że Authlib domyślnie nie sprawdza `aud` (opis w
 | Dostęp do panelu | `test_admin_api_requires_admin_session` (×11 endpointów × 5 prób), `test_admin_login_requires_admin_role`, `test_admin_login_is_throttled`, `test_admin_session_expires_after_inactivity`, `test_admin_session_has_absolute_limit`, `test_admin_logout_and_lost_role_end_access`, `test_admin_changes_require_same_origin`, `test_admin_panel_can_be_limited_to_networks`, `test_admin_page_is_served_with_security_headers` | Bez sesji, z sesją czatu (także samego administratora), z podrobionym nickiem i zmyślonym tokenem – zawsze `401`; ten sam komunikat dla złego hasła i braku roli; limit prób; wygaśnięcie po bezczynności i po 4 h; wylogowanie i odebranie roli; CSRF; `ADMIN_ALLOWED_NETWORKS` (`TestClient(client=("10.1.2.3", …))`); nagłówki strony |
 | Użytkownicy | `test_all_users_are_listed`, `test_users_have_activity_status`, `test_sso_users_are_marked`, `test_new_admin_with_key_generated_in_panel` | Wszyscy użytkownicy (także bez sesji, bez konta `system`), liczba sesji, pokoje online, oznaczenie SSO i własnego konta; status aktywności (aktywny / zalogowany / nieaktywny, także po zamknięciu czatu i blokadzie; administrator z sesją panelu aktywny, po wylogowaniu i wygaśnięciu sesji panelu nieaktywny); klucz dla nowego administratora |
 | Blokowanie kont | `test_admin_can_block_user`, `test_blocked_status_is_revealed_only_after_correct_password`, `test_unblocked_user_can_log_in_again`, `test_blocked_session_is_rejected_even_if_it_survived`, `test_blocked_sso_user_cannot_log_in`, `test_blocked_admin_loses_panel_access`, `test_block_rejects_own_system_and_missing_accounts` (×3) | Blokada zamyka WebSocket (`4401`) i unieważnia sesje czatu i panelu, brak logowania hasłem i SSO, komunikat o blokadzie tylko po poprawnym haśle, odblokowanie, obrona w głąb dla pozostawionej sesji, zakaz blokady siebie / `system`, wpis audytu |
-| Hasło tymczasowe | `test_temporary_password_meets_password_rules`, `test_temporary_password_forces_new_password`, `test_temporary_password_expires`, `test_temporary_password_is_required_before_panel_login`, `test_temporary_password_not_for_self_or_sso` (×2) | Hasło spełnia reguły i nie ma mylących znaków, kończy sesje, logowanie wymaga nowego hasła (reguły, inne niż tymczasowe), stare hasła przestają działać, wygaśnięcie po 72 h, panel też wymaga zmiany, niedostępne dla siebie i kont SSO, hasło nie trafia do logów |
+| Hasło tymczasowe | `test_temporary_password_meets_password_rules`, `test_temporary_password_forces_new_password`, `test_temporary_password_expires`, `test_temporary_password_is_required_before_panel_login`, `test_temporary_password_not_for_self_or_sso` (×2), `test_temporary_password_not_for_other_admins` | Hasło spełnia reguły i nie ma mylących znaków, kończy sesje, logowanie wymaga nowego hasła (reguły, inne niż tymczasowe), stare hasła przestają działać, wygaśnięcie po 72 h, panel też wymaga zmiany, niedostępne dla siebie, kont SSO i innych administratorów (żaden administrator nie przejmie konta innego), hasło nie trafia do logów |
 | Spięcie z dostawcą | `test_env_sso_is_read_only_in_panel`, `test_panel_connects_identity_provider`, `test_panel_sso_secret_is_encrypted_and_kept`, `test_panel_sso_survives_restart_and_detects_changed_key`, `test_panel_rejects_invalid_sso_config` (×4), `test_panel_connection_test_reports_problems`, `test_password_login_can_be_switched_off_in_panel` | Zmienne `OIDC_*` mają pierwszeństwo; konfiguracja z panelu działa od razu (pełne logowanie przez testowego dostawcę); sekret w bazie zaszyfrowany, nie wraca do przeglądarki ani do logów; puste pole zostawia sekret; konfiguracja przetrwa restart, zmiana klucza aplikacji jest wykrywana; walidacja; test połączenia wykrywa niedostępnego dostawcę i niezgodny issuer; wyłączenie logowania hasłem (z blokadą odcięcia wszystkich) i awaryjne logowanie administratora |
-| Przeglądarka | `test_admin_panel_in_browser`, `test_admin_setup_requires_password_twice`, `test_admin_blocks_user_and_issues_temporary_password_in_browser` | Blokada zalogowanej osoby rozłącza jej czat i blokuje logowanie, odblokowanie, hasło tymczasowe i ustawienie własnego w czacie; założenie konta kluczem, lista użytkowników, konfiguracja dostawcy formularzem z testem połączenia; payload XSS w nazwie dostawcy nie wykonuje się ani w panelu, ani na ekranie logowania czatu |
+| Przeglądarka | `test_admin_panel_in_browser`, `test_admin_setup_requires_password_twice`, `test_admin_blocks_user_and_issues_temporary_password_in_browser`, `test_one_time_secrets_disappear_after_panel_logout` | Blokada zalogowanej osoby rozłącza jej czat i blokuje logowanie, odblokowanie, hasło tymczasowe i ustawienie własnego w czacie; założenie konta kluczem, lista użytkowników, konfiguracja dostawcy formularzem z testem połączenia; payload XSS w nazwie dostawcy nie wykonuje się ani w panelu, ani na ekranie logowania czatu; hasło tymczasowe i klucz dla nowego administratora znikają ze strony po wylogowaniu |
 
 Fixture `panel_sso` wyłącza na czas testu dostawcę ze zmiennych środowiskowych (ustawianego przez `conftest.py`),
 żeby sprawdzić konfigurację z panelu, i przywraca go po teście.
@@ -338,7 +341,7 @@ i ręcznie (zakładka **Actions** → **Testy** → **Run workflow**).
 
 Szczegóły:
 
-- `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 17 testów przeglądarkowych.
+- `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 19 testów przeglądarkowych.
 - Artefakt `wyniki-testow-python-<wersja>` (14 dni): raporty JUnit obu kroków i ślady Playwrighta z nieudanych testów
   (do obejrzenia w https://trace.playwright.dev).
 - Artefakt `nagrania-testow-python-<wersja>` (14 dni): filmy `.webm` ze wszystkich testów przeglądarkowych, także udanych
@@ -453,3 +456,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-12-14 | Windows 11 | 313 passed (w tym 17 przeglądarkowych, Edge) | Administrator w panelu widoczny jako aktywny: `test_users_have_activity_status` rozszerzony o sesję panelu (wylogowanie, wygaśnięcie), test przeglądarkowy sprawdza „panel administratora” |
 | 2026-12-14 | Windows 11 | 314 passed (w tym 18 przeglądarkowych, Edge) | Gałąź `test-tryb-ciemny`: tryb jasny / ciemny w oryginalnej kolorystyce; nowy `test_theme_toggle_switches_and_is_remembered` (przełączenie, zmiana kolorów, zapamiętanie po odświeżeniu, przełącznik w czacie) |
 | 2026-12-14 | Windows 11 | 314 passed (w tym 18 przeglądarkowych, Edge) | Gałąź `test-tryb-ciemny`: przełącznik motywu jako ikona w nagłówku listy pokoi; test sprawdza brak przycisku przy nicku |
+| 2026-12-14 | macOS 27.2.1 | 319 passed (w tym 19 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Ponowny przegląd bezpieczeństwa (`naprawa.md`): 5 nowych testów – hasło tymczasowe nie dla administratorów, sekrety znikają z panelu po wylogowaniu, `new_password` bez hasła tymczasowego, równoległa archiwizacja, sesja zakończona w trakcie dołączania do czatu; każdy sprawdzony mutacyjnie |

@@ -314,6 +314,11 @@ def _delete_session(token: str | None) -> None:
         services.delete_session(db, token)
 
 
+def _session_is_valid(token: str | None) -> bool:
+    with SessionLocal() as db:
+        return services.get_session_user(db, token) is not None
+
+
 @dataclass(frozen=True)
 class WebSocketJoin:
     room: str
@@ -1043,6 +1048,12 @@ async def websocket_endpoint(ws: WebSocket, room: str):
 
     room_name, username = joined.room, joined.username
     manager.connect(room_name, ws, Connection(username, hash_token(token)))
+    # Sesja mogła zostać zakończona (wylogowanie, blokada konta, hasło tymczasowe) między sprawdzeniem powyżej
+    # a rejestracją połączenia – wtedy close_session go nie zobaczył, a gniazdo dostawałoby cudze wiadomości.
+    if not await run_in_threadpool(_session_is_valid, token):
+        manager.disconnect(room_name, ws)
+        await close_quietly(ws, 4401, "Sesja wygasła – zaloguj się ponownie")
+        return
     try:
         for msg in joined.history:
             await ws.send_json(msg)

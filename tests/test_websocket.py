@@ -1,6 +1,7 @@
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
+import main
 from conftest import as_user, session_cookie
 
 
@@ -56,6 +57,25 @@ def test_ws_closed_after_logout(client):
         with pytest.raises(WebSocketDisconnect) as exc:
             ws.receive_json()
         assert exc.value.code == 4401
+
+
+def test_ws_session_ended_while_joining_is_closed(client, monkeypatch):
+    """Wylogowanie lub blokada konta między sprawdzeniem sesji a rejestracją połączenia: close_session go nie widzi,
+    więc połączenie musi zostać zamknięte przy ponownym sprawdzeniu – inaczej dostawałoby wiadomości z pokoju."""
+    ola = as_user("ola")
+    join = main._join_over_websocket
+
+    def join_then_session_ends(token, room):
+        joined = join(token, room)
+        main._delete_session(token)  # np. blokada konta przez administratora w tej samej chwili
+        return joined
+
+    monkeypatch.setattr(main, "_join_over_websocket", join_then_session_ends)
+    with client.websocket_connect("/ws/general", headers=ola) as ws:
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+        assert exc.value.code == 4401
+    assert main.manager.online_users("general") == set()
 
 
 @pytest.mark.parametrize(

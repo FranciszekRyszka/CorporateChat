@@ -59,7 +59,16 @@ function showForm(which) {
   $("authError").textContent = "";
 }
 
+// Jednorazowe sekrety (hasło tymczasowe, klucz dla nowego administratora) nie mogą zostać w stronie po wylogowaniu
+// lub wygaśnięciu sesji – kolejna osoba logująca się w tej przeglądarce zobaczyłaby je po otwarciu panelu.
+function clearOneTimeSecrets() {
+  for (const id of ["tempPassword", "tempPasswordUser", "tempPasswordHours", "newKey"]) $(id).textContent = "";
+  $("tempPasswordBox").classList.add("hidden");
+  $("newKeyBox").classList.add("hidden");
+}
+
 async function showAuth(message) {
+  clearOneTimeSecrets();
   $("panel").classList.add("hidden");
   $("adminAuth").classList.remove("hidden");
   let setupRequired = false;

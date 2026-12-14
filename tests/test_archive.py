@@ -253,3 +253,30 @@ def test_admin_changes_archive_period_in_browser(live_server, open_page):
     assert "W archiwum: 1." in panel.text_content("#archiveInfo")
     with SessionLocal() as db:
         assert services.archive_after(db) == timedelta(days=14)
+
+
+def test_concurrent_archiving_does_not_fail(client):
+    """Zadanie co godzinę i zmiana okresu w panelu mogą archiwizować równocześnie – bez IntegrityError i duplikatów."""
+    import threading
+
+    ids = post_messages("ala", "general", [f"m{i}" for i in range(300)])
+    make_old(ids)
+    start, results, errors = threading.Barrier(4), [], []
+
+    def run():
+        start.wait()
+        try:
+            results.append(archive())
+        except Exception as exc:  # noqa: BLE001 – każdy błąd ma oblać test
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    with archive_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM archived_messages")).scalar_one() == 300
+    with messages_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM messages")).scalar_one() == 0

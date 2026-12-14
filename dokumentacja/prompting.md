@@ -65,6 +65,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 58 | 2026-12-14, 19:09 | „scal test-tryb-ciemny z main i zrób push” | Gałąź `test-tryb-ciemny` (tryb jasny / ciemny) scalona z `main` i wypchnięta |
 | 59 | 2026-12-14, 19:11 | „usuń gałąź test-tryb-ciemny” | Usunięta lokalna gałąź `test-tryb-ciemny` (scalona z `main`, nie było jej na GitHubie) |
 | 60 | 2026-12-14, 19:17 | „zrób commit i push” | Commit z wpisami 59–60 na `main` i push |
+| 61 | 2026-12-14, 19:27 | „Chciałbym, zebyś zeskanował kod jeszcze raz pod kątem ewentualnych podatności i zagrozeń, jeśli jakieś są, nalezałoby je poprawić” | pip-audit, Bandit, Semgrep bez istotnych znalezisk; przegląd ręczny – 5 problemów naprawionych z testami (opis w `naprawa.md`) |
+| 62 | 2026-12-14, 19:38 | „Zrób commit i push. Potem zacznij realizować etap 3 na podstawie pliku implementacja.md” | Commit poprawek z przeglądu bezpieczeństwa i push; realizacja etapu 3: Dockerfile, potok skanowania i budowania obrazu |
 
 ## Szczegóły
 
@@ -826,7 +828,34 @@ System: Windows.
 
 - Commit z wpisami 59 i 60 historii promptów bezpośrednio na `main`, push na GitHub.
 
+### 61. Ponowny przegląd bezpieczeństwa (2026-12-14, 19:27)
+
+System: macOS.
+
+- **Skanery:** `pip-audit` – brak podatności; Bandit (w osobnym środowisku w katalogu tymczasowym, nie w `.venv`) –
+  2 fałszywe alarmy B105; Semgrep (`p/python`, `p/owasp-top-ten`, `p/javascript`, `p/xss`, `p/github-actions`, `p/secrets`)
+  – 0 znalezisk w 26 plikach.
+- **Przegląd ręczny** (logika uprawnień i współbieżność, których skanery nie widzą) – naprawione:
+  1. hasło tymczasowe dla innego administratora (przejęcie jego konta i cudze nazwisko w audycie) → `409`;
+  2. hasło tymczasowe i klucz dla nowego administratora zostawały w stronie panelu po wylogowaniu → czyszczone;
+  3. `new_password` bez hasła tymczasowego ignorowane po cichu, a audyt zapisywał zmianę hasła → `422`;
+  4. równoległa archiwizacja (zadanie co godzinę, panel, usunięcie pokoju) → `IntegrityError` → blokada `_archive_lock`;
+  5. sesja zakończona w trakcie dołączania do czatu (np. blokada) zostawiała otwarte połączenie → ponowne sprawdzenie sesji.
+- **Testy:** 5 nowych (w tym przeglądarkowy), każdy sprawdzony mutacyjnie – oblewa bez poprawki; test panelu z hasłem
+  tymczasowym administratora przepisany (obrona w głąb przez wpis w bazie). Razem 319 passed (19 przeglądarkowych).
+- Ryzyko zaakceptowane: administrator zna nadane zwykłemu użytkownikowi hasło tymczasowe (ograniczają to audyt
+  i unieważnienie sesji).
+- Dokumentacja: `naprawa.md` (sekcja „Ponowny przegląd bezpieczeństwa”), `testing.md`.
+
+### 62. Commit i push, początek etapu 3 (2026-12-14, 19:38)
+
+System: macOS.
+
+- Commit „Poprawki z ponownego przeglądu bezpieczeństwa” bezpośrednio na `main` (zmiany z promptu 61 i ten wpis), push
+  i sprawdzenie przebiegu w GitHub Actions.
+- Realizacja etapu 3 według `implementacja.md` – opis w kolejnej części tego wpisu.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 i 50–60 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 i 50–60 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–62 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

@@ -187,6 +187,36 @@ opcjonalna lista sieci `ADMIN_ALLOWED_NETWORKS` (spoza niej `404`), kontrola `Or
 | Testy mutacyjne panelu | Usunięcie sprawdzania klucza, roli administratora, wymogu sesji panelu, wstawianie nicku jako HTML – każde wykryte |
 | `pip-audit` (2026-11-29) | Brak znanych podatności |
 
+## Ponowny przegląd bezpieczeństwa (2026-12-14)
+
+Po dodaniu blokowania kont, haseł tymczasowych, archiwum i ustawień archiwizacji w panelu kod przeskanowano ponownie.
+
+**Narzędzia automatyczne** – bez znalezisk wymagających poprawek:
+
+| Narzędzie | Zakres | Wynik |
+|---|---|---|
+| `pip-audit` | `requirements.txt`, `requirements-dev.txt` | Brak znanych podatności |
+| Bandit 1.9 | kod aplikacji (bez testów) | 2 × B105 (Low) – fałszywe alarmy: `"none"` to metoda uwierzytelnienia klienta OIDC, `True` to flaga w odpowiedzi JSON, nie hasła |
+| Semgrep (`p/python`, `p/owasp-top-ten`, `p/javascript`, `p/xss`, `p/github-actions`, `p/secrets`) | 26 plików: Python, JS, HTML, workflow | 0 znalezisk |
+
+**Przegląd ręczny** – skanery nie widzą błędów w logice uprawnień i współbieżności. Znalezione i naprawione:
+
+| # | Problem | Skutek | Naprawa | Test |
+|---|---|---|---|---|
+| 1 | Administrator mógł nadać hasło tymczasowe **innemu administratorowi** (A01, A07) | Znając to hasło, mógł zalogować się jako inny administrator i działać pod jego nazwiskiem – dziennik audytu przypisałby mu cudze zmiany | Hasło tymczasowe tylko dla kont bez roli administratora (`409`); administrator bez dostępu dostaje nowe konto z klucza `python main.py admin-key` | `test_temporary_password_not_for_other_admins` |
+| 2 | **Jednorazowe sekrety zostawały w stronie panelu** po wylogowaniu lub wygaśnięciu sesji (A02, A07) | Hasło tymczasowe i klucz dla nowego administratora były w DOM ukrytego panelu i pojawiały się z powrotem po zalogowaniu kolejnej osoby w tej samej przeglądarce | `clearOneTimeSecrets()` przy każdym przejściu do ekranu logowania | `test_one_time_secrets_disappear_after_panel_logout` (przeglądarka) |
+| 3 | Pole `new_password` przy logowaniu bez hasła tymczasowego było **po cichu ignorowane** (A09) | Logowanie się udawało, a dziennik audytu zapisywał `password_changed: true` – fałszywy wpis o zmianie hasła | Takie żądanie dostaje `422` (dopiero po poprawnym haśle – bez enumeracji kont) | `test_password_cannot_be_changed_at_login_without_temporary_password` |
+| 4 | **Wyścig przy archiwizacji** – start serwera, zadanie co godzinę, zmiana okresu w panelu i usunięcie pokoju mogły przenosić te same wiadomości równocześnie (A06) | Drugi wątek dostawał `IntegrityError` (duplikat klucza w archiwum): błąd `500` w panelu albo przerwana archiwizacja w tle | Blokada `_archive_lock` wokół przenoszenia (aplikacja działa jako jeden proces – `kubernetes.md`) | `test_concurrent_archiving_does_not_fail` (4 wątki, 300 wiadomości) |
+| 5 | **Okno wyścigu przy dołączaniu do czatu** – sesja zakończona (wylogowanie, blokada, hasło tymczasowe) między sprawdzeniem sesji a rejestracją połączenia WebSocket (A07) | `close_session` nie widział jeszcze połączenia, więc zablokowana osoba nadal dostawała wiadomości z pokoju (do pierwszej własnej wiadomości) | Ponowne sprawdzenie sesji tuż po rejestracji połączenia; nieważna → zamknięcie `4401` | `test_ws_session_ended_while_joining_is_closed` |
+
+Każdy z nowych testów sprawdzono mutacyjnie: po wyłączeniu poprawki test oblewa (wyścig archiwizacji – w 3 z 3 prób),
+po przywróceniu przechodzi. Cały zestaw: 319 passed (19 przeglądarkowych), macOS.
+
+**Ryzyko zaakceptowane (z założenia funkcji):** administrator, który nada hasło tymczasowe zwykłemu użytkownikowi, zna je
+i mógłby zalogować się jako ta osoba. Ogranicza to dziennik audytu (`admin_temporary_password` z nazwą administratora),
+unieważnienie wszystkich sesji użytkownika i to, że jego dotychczasowe hasło przestaje działać – zauważy to przy
+najbliższym logowaniu.
+
 ## Co zostaje po stronie wdrożenia
 
 Trzy znaleziska są naprawione „częściowo” – kod robi swoją część, resztę trzeba skonfigurować na serwerze:
