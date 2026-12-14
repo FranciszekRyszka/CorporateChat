@@ -1,7 +1,7 @@
 /* Panel administratora – te same zmienne i kontrolki co czat (style.css). */
 
 body.admin { min-height: 100vh; }
-.link-button { background: none; border: none; color: var(--lamperia); padding: 0.3rem 0; text-align: left;
+.link-button { background: none; border: none; color: var(--zielen-tekst); padding: 0.3rem 0; text-align: left;
                font-weight: 600; font-size: 0.85rem; text-decoration: underline; text-underline-offset: 3px; }
 .link-button:hover { background: none; text-decoration-thickness: 2px; }
 .back { font-size: 0.85rem; color: var(--szary); margin-top: 0.9rem; }
@@ -33,7 +33,7 @@ body.admin { min-height: 100vh; }
             overflow-wrap: anywhere; }
 .key { display: block; padding: 0.75rem; font-size: 0.95rem; user-select: all; }
 .result { font-size: 0.88rem; min-height: 1.3em; margin: 0.75rem 0 0; white-space: pre-wrap; }
-.result.ok { color: var(--lamperia); }
+.result.ok { color: var(--zielen-tekst); }
 .result.fail { color: var(--alarm); }
 
 .table-wrap { overflow-x: auto; }
@@ -45,8 +45,8 @@ td:last-child { text-align: right; }
 td button { padding: 0.25rem 0.6rem; font-size: 0.82rem; }
 .badge { display: inline-block; font-family: var(--mono); font-size: 0.68rem; padding: 0 0.3rem; margin-left: 0.35rem;
          border: 1px solid var(--aluminium-brzeg); border-radius: 2px; color: var(--szary); }
-.badge.sso { border-color: var(--lamperia); color: var(--lamperia); }
-.badge.admin { border-color: var(--lampka); color: #8a5a12; }
+.badge.sso { border-color: var(--zielen-tekst); color: var(--zielen-tekst); }
+.badge.admin { border-color: var(--lampka); color: var(--lampka-tekst); }
 #adminList { list-style: none; padding: 0; margin: 0 0 1rem; }
 #adminList li { padding: 0.35rem 0; border-bottom: 1px solid var(--linia); }
 
@@ -58,11 +58,11 @@ td button { padding: 0.25rem 0.6rem; font-size: 0.82rem; }
 
 /* Użytkownicy: stan konta i akcje */
 .badge.blocked { border-color: var(--alarm); color: var(--alarm); }
-.badge.pending { border-color: var(--lampka); color: #8a5a12; }
+.badge.pending { border-color: var(--lampka); color: var(--lampka-tekst); }
 tr.blocked td:not(.actions) { color: var(--szary); }
 td.actions { white-space: nowrap; }
 td.actions button + button { margin-left: 0.35rem; }
-.notice { border: 1px solid var(--lampka); background: #fbf5ea; border-radius: 3px; padding: 0.75rem 1rem; margin: 0.75rem 0; }
+.notice { border: 1px solid var(--lampka); background: var(--komunikat-tlo); border-radius: 3px; padding: 0.75rem 1rem; margin: 0.75rem 0; }
 .notice .key { background: var(--tynk); }
 #archiveStats { margin: 0.5rem 0 0; padding-left: 1.2rem; }
 
@@ -74,8 +74,8 @@ td.actions button + button { margin-left: 0.35rem; }
 .status { white-space: nowrap; font-size: 0.85rem; }
 .status::before { content: ""; display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%;
                   margin-right: 0.4rem; vertical-align: 0.05rem; border: 1px solid var(--aluminium-brzeg); }
-.status.online { font-weight: 700; color: var(--lamperia); }
-.status.online::before { background: var(--lamperia); border-color: var(--lamperia); }
+.status.online { font-weight: 700; color: var(--zielen-tekst); }
+.status.online::before { background: var(--zielen-tekst); border-color: var(--zielen-tekst); }
 .status.zalogowany::before { background: var(--aluminium); }
 .status.offline { color: var(--szary); }
 .status-rooms { display: block; font-size: 0.78rem; color: var(--szary); margin-top: 0.1rem; }

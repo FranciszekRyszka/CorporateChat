@@ -46,10 +46,46 @@
   --pasek: #17332b;       /* linia odcięcia lamperii */
   --lampka: #e39b2d;      /* „ktoś jest w pokoju” */
   --alarm: #a3342a;
+  --zielen-tekst: var(--lamperia);  /* zieleń jako kolor tekstu i obwódek na jasnym tle */
+  --na-alarmie: #fff;
+  --tabliczka-gora: #dfe3dd;        /* górny odcień tabliczki */
+  --podswietlenie: rgba(255, 255, 255, 0.45);
+  --pole-wiadomosci: #fbfcfa;
+  --placeholder: #7d8781;
+  --sso-tlo: #1c2321;
+  --lampka-tekst: #8a5a12;
+  --komunikat-tlo: #fbf5ea;
+  color-scheme: light;
 
   --band: 4.5rem;         /* wysokość lamperii – ta sama w obu kolumnach, żeby linia była ciągła */
   --sans: "Overpass", "Segoe UI", system-ui, sans-serif;
   --mono: "Overpass Mono", ui-monospace, "Cascadia Mono", Menlo, monospace;
+}
+
+/* Tryb ciemny: ten sam korytarz po godzinach – ściany w ciemnej szarozieleni, lamperia i lampki bez zmian.
+   Wybór użytkownika ustawia static/theme.js (data-theme na <html>). */
+:root[data-theme="dark"] {
+  --sciana: #161b19;
+  --korytarz: #1c2220;
+  --tynk: #222a27;
+  --grafit: #e3e8e4;
+  --szary: #9ba7a1;
+  --linia: #333c38;
+  --aluminium: #2c3531;
+  --aluminium-brzeg: #4d5954;
+  --pasek: #0f241e;
+  --lampka: #e9a540;
+  --alarm: #e5796e;
+  --zielen-tekst: #86c2ab;
+  --na-alarmie: #161b19;
+  --tabliczka-gora: #36413c;
+  --podswietlenie: rgba(255, 255, 255, 0.05);
+  --pole-wiadomosci: #1d2422;
+  --placeholder: #7b8781;
+  --sso-tlo: #0c100e;
+  --lampka-tekst: #f0bd6a;
+  --komunikat-tlo: #2b2519;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -60,7 +96,7 @@ body { margin: 0; font: 400 15px/1.5 var(--sans); color: var(--grafit); backgrou
 h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -0.01em; }
 code, kbd { font-family: var(--mono); font-size: 0.85em; }
 
-:focus-visible { outline: 2px solid var(--lamperia); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--zielen-tekst); outline-offset: 2px; }
 .band :focus-visible { outline-color: var(--lampka); }
 
 /* --- Kontrolki ------------------------------------------------------------------------------------ */
@@ -73,14 +109,14 @@ button:disabled:hover { background: var(--lamperia); border-color: var(--lamperi
 button.secondary { background: transparent; color: var(--grafit); border-color: var(--aluminium-brzeg); }
 button.secondary:hover { background: var(--aluminium); border-color: var(--aluminium-brzeg); }
 button.danger { background: transparent; color: var(--alarm); border-color: currentColor; }
-button.danger:hover { background: var(--alarm); border-color: var(--alarm); color: #fff; }
+button.danger:hover { background: var(--alarm); border-color: var(--alarm); color: var(--na-alarmie); }
 button.link { background: none; border: none; padding: 0; color: inherit; text-decoration: underline;
               text-underline-offset: 3px; font-weight: 400; }
 button.link:hover { background: none; text-decoration-thickness: 2px; }
 
 input, textarea { font: inherit; color: var(--grafit); background: var(--tynk); border: 1px solid var(--aluminium-brzeg);
                   border-radius: 3px; padding: 0.5rem 0.6rem; width: 100%; }
-input::placeholder, textarea::placeholder { color: #7d8781; }
+input::placeholder, textarea::placeholder { color: var(--placeholder); }
 input:focus-visible, textarea:focus-visible { outline-offset: 0; }
 textarea { resize: vertical; min-height: 4rem; }
 label { font-size: 0.85rem; font-weight: 600; }
@@ -92,11 +128,21 @@ label { font-size: 0.85rem; font-weight: 600; }
 .error:empty { min-height: 0; margin: 0; }
 
 /* Tabliczka na drzwiach: anodowane aluminium */
-.plate { background: linear-gradient(180deg, #dfe3dd, var(--aluminium)); border: 1px solid var(--aluminium-brzeg);
-         border-radius: 3px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 0 rgba(23, 51, 43, 0.08); }
+.plate { background: linear-gradient(180deg, var(--tabliczka-gora), var(--aluminium)); border: 1px solid var(--aluminium-brzeg);
+         border-radius: 3px; box-shadow: inset 0 1px 0 var(--podswietlenie), 0 1px 0 rgba(23, 51, 43, 0.08); }
 
 /* Lamperia: pas z linią odcięcia */
 .band { background: var(--lamperia); border-top: 3px solid var(--pasek); color: #e8efe9; }
+
+/* Przełącznik trybu jasny / ciemny: zwykły przycisk z opisem, stan w aria-pressed (static/theme.js) */
+.theme-toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; font-weight: 600;
+                padding: 0.2rem 0.6rem; background: transparent; color: inherit; border: 1px solid currentColor;
+                opacity: 0.85; white-space: nowrap; }
+.theme-toggle:hover { background: transparent; border-color: currentColor; opacity: 1; }
+.theme-toggle::before { content: ""; width: 0.7rem; height: 0.7rem; border-radius: 50%; flex: none;
+                        background: linear-gradient(90deg, currentColor 50%, transparent 50%); border: 1.5px solid currentColor; }
+.entrance > .theme-toggle { position: absolute; top: 1rem; right: 1rem; z-index: 2; color: var(--grafit); }
+.me .theme-toggle { margin-left: auto; }
 
 .brand { font-weight: 800; font-size: 0.8rem; letter-spacing: 0.14em; text-transform: uppercase; margin: 0; }
 
@@ -114,7 +160,7 @@ label { font-size: 0.85rem; font-weight: 600; }
 .card .field-group { display: flex; flex-direction: column; gap: 0.4rem; }
 .card .buttons { display: flex; gap: 0.5rem; margin-top: 0.8rem; }
 .card .buttons button { flex: 1; padding: 0.6rem; }
-.card .sso { display: block; text-align: center; padding: 0.65rem; border-radius: 3px; background: var(--grafit); color: #fff;
+.card .sso { display: block; text-align: center; padding: 0.65rem; border-radius: 3px; background: var(--sso-tlo); color: #fff;
              text-decoration: none; font-weight: 600; }
 .card .sso:hover { background: var(--pasek); }
 .card .separator { display: flex; align-items: center; gap: 0.75rem; font-size: 0.82rem; color: var(--szary); margin: 1rem 0 0.2rem; }
@@ -125,14 +171,14 @@ label { font-size: 0.85rem; font-weight: 600; }
 #app { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); height: 100vh; height: 100dvh; }
 
 aside { background: var(--korytarz); border-right: 1px solid var(--linia); display: flex; flex-direction: column; min-height: 0; }
-aside > .brand { padding: 1.1rem 1.25rem 0.9rem; color: var(--lamperia); }
+aside > .brand { padding: 1.1rem 1.25rem 0.9rem; color: var(--zielen-tekst); }
 aside .label { font-size: 0.8rem; font-weight: 600; color: var(--szary); padding: 0 1.25rem 0.4rem; }
 
 #rooms { list-style: none; margin: 0; padding: 0 0.75rem; flex: 1; overflow-y: auto; }
 #rooms li { padding: 0.5rem 0.6rem; margin-bottom: 2px; border: 1px solid transparent; border-radius: 3px; cursor: pointer; }
-#rooms li:hover { background: rgba(255, 255, 255, 0.45); }
-#rooms li.active { background: linear-gradient(180deg, #dfe3dd, var(--aluminium)); border-color: var(--aluminium-brzeg);
-                   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7); }
+#rooms li:hover { background: var(--podswietlenie); }
+#rooms li.active { background: linear-gradient(180deg, var(--tabliczka-gora), var(--aluminium)); border-color: var(--aluminium-brzeg);
+                   box-shadow: inset 0 1px 0 var(--podswietlenie); }
 #rooms .room-head { display: flex; align-items: baseline; gap: 0.4rem; }
 #rooms .room-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #rooms .room-desc { font-size: 0.8rem; color: var(--szary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -169,11 +215,11 @@ header .actions { margin-left: auto; display: flex; gap: 0.5rem; flex: none; }
 
 .msg { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr) auto; column-gap: 0.75rem; align-items: baseline;
        padding: 0.35rem 1.5rem; }
-.msg:hover { background: rgba(255, 255, 255, 0.4); }
+.msg:hover { background: var(--podswietlenie); }
 .msg .ts { font-family: var(--mono); font-size: 0.72rem; color: var(--szary); text-align: right; }
 .msg .body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg .user { display: block; font-weight: 700; font-size: 0.88rem; }
-.msg.mine .user { color: var(--lamperia); }
+.msg.mine .user { color: var(--zielen-tekst); }
 .msg .del { visibility: hidden; padding: 0.1rem 0.4rem; font-size: 0.78rem; font-weight: 400; color: var(--alarm);
             background: none; border: 1px solid transparent; }
 .msg .del:hover { border-color: var(--alarm); background: none; }
@@ -182,7 +228,7 @@ header .actions { margin-left: auto; display: flex; gap: 0.5rem; flex: none; }
 .msg.system .body, .msg.error .body, .msg.room_deleted .body { font-family: var(--mono); font-size: 0.75rem; color: var(--szary); }
 .msg.error .body, .msg.room_deleted .body { color: var(--alarm); }
 #loadOlder { display: block; margin: 0 auto 0.8rem; font-size: 0.82rem; font-weight: 600; background: none;
-             color: var(--lamperia); border: 1px dashed var(--aluminium-brzeg); }
+             color: var(--zielen-tekst); border: 1px dashed var(--aluminium-brzeg); }
 #loadOlder:hover { border-style: solid; background: var(--tynk); }
 
 #members { width: 15.5rem; flex: none; border-left: 1px solid var(--linia); background: var(--tynk); padding: 1rem 1.1rem;
@@ -195,10 +241,10 @@ header .actions { margin-left: auto; display: flex; gap: 0.5rem; flex: none; }
 #inviteForm { display: flex; flex-direction: column; gap: 0.35rem; padding-top: 0.9rem; border-top: 1px solid var(--linia); }
 
 form#send { height: var(--band); flex: none; display: flex; align-items: center; gap: 0.6rem; padding: 0 1.5rem; }
-form#send input { flex: 1; background: #fbfcfa; border-color: var(--pasek); }
-form#send button { background: var(--tynk); color: var(--pasek); border-color: var(--tynk); }
+form#send input { flex: 1; background: var(--pole-wiadomosci); border-color: var(--pasek); }
+form#send button { background: #f7f8f5; color: #17332b; border-color: #f7f8f5; }
 form#send button:hover { background: #fff; }
-form#send button:disabled:hover { background: var(--tynk); border-color: var(--tynk); }
+form#send button:disabled:hover { background: #f7f8f5; border-color: #f7f8f5; }
 
 /* --- Telefon ------------------------------------------------------------------------------------- */
 

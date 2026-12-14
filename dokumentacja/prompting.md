@@ -58,6 +58,9 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 51 | 2026-12-14, 16:57 | „zrób commit i push” | Commit ze statusem aktywności użytkowników w panelu na `main` i push |
 | 52 | 2026-12-14, 17:03 | „Na ten moment jest prawie wszystko poprawnie, natomiast administrator w panelu widzi, że nie jest rzekomo zalogowany pomimo odswieżenia widoku…” | Przyczyna: sesja panelu jest osobna od sesji czatu i nie była liczona; administrator z ważną sesją panelu ma status „aktywny – panel administratora”; 313 testów |
 | 53 | 2026-12-14, 17:26 | „zrób commit i push” | Commit z aktywnym statusem administratora w panelu na `main` i push |
+| 54 | 2026-12-14, 17:56 | „Chciałbym, żebys zrobił testową wersje z innymi kolorami w szacie graficznej. Chciałbym, żeby głównymi kolorami były #62A7EA oraz #0C1B48, a kolor #F2EA1E będzie wykorzystany jako akcent…” | Gałąź `test-kolorystyka` (poza `main`): granat i błękit jako kolory główne, żółty jako akcent; zmiany tylko w CSS |
+| 55 | 2026-12-14, 18:04 | „tak, wypchnij gałąź test-kolorystyka. Chciałbym, żeby strona wyglądała jednak nowocześniej, ale nadal nie jakby była wygenerowana przez AI. Chciałbym dołożyć również możliwość wybrania trybu ciemnego…” | Push gałęzi; na `test-kolorystyka` nowocześniejszy wygląd (płaskie powierzchnie, granatowy pasek boczny) i przełącznik trybu jasny / ciemny; 314 testów |
+| 56 | 2026-12-14, 18:45 | „Możemy cofnąć się do głownej gałęzi, nie odpowiada mi ta kolorystyka. Chciałbym natomiast, żeby możliwość wyboru pomiędzy trybem ciemnym a trybem jasnym trafiła do głównej wersji. Najpier jednka chcę, żebyś zrobił to jako osobną testową gałąź” | Powrót do `main`; gałąź `test-tryb-ciemny`: oryginalna kolorystyka z trybem ciemnym i przełącznikiem; 314 testów |
 
 ## Szczegóły
 
@@ -720,7 +723,67 @@ System: Windows.
 - Commit „Administrator z sesją panelu widoczny jako aktywny” bezpośrednio na `main` (zmiany z promptu 52 i ten wpis),
   push na GitHub.
 
+### 54. Testowa kolorystyka (2026-12-14, 17:56)
+
+System: Windows.
+
+Prompt: testowa wersja wyglądu z kolorami głównymi #62A7EA i #0C1B48 oraz akcentem #F2EA1E, poza gałęzią główną.
+
+- Osobna gałąź **`test-kolorystyka`** (lokalnie, bez push); `main` bez zmian. Zmienione tylko `static/style.css`
+  i `static/admin.css` – układ, logika i teksty bez zmian.
+- **Granat #0C1B48:** pasy u dołu i u góry panelu, przyciski, tekst, nagłówki. **Błękit #62A7EA:** linia odcięcia pasów,
+  najechanie na przyciski (z granatowym tekstem – biały na błękicie miałby za słaby kontrast), kropka statusu „aktywny”,
+  jasne tła w odcieniu błękitu. **Żółty #F2EA1E:** lampki obecności w pokojach, fokus na granacie (pole wiadomości),
+  najechanie na „Wyślij”, plakietka „admin”, ramka komunikatów (żółty tekst na jasnym tle byłby nieczytelny – stąd tła).
+- Sprawdzone zrzutami ekranu (logowanie, czat, panel) i testami przeglądarkowymi: 17 passed (Edge).
+
+### 55. Nowocześniejszy wygląd i tryb ciemny (2026-12-14, 18:04)
+
+System: Windows.
+
+Prompt: wypchnąć gałąź `test-kolorystyka`; wygląd nowocześniejszy, ale nie „wygenerowany przez AI”; wybór trybu jasnego
+lub ciemnego przez użytkownika.
+
+- Gałąź `test-kolorystyka` wypchnięta na GitHub (przed zmianami), potem zmiany na tej samej gałęzi; `main` bez zmian.
+- Kolorystyka ostatecznie odrzucona w prompcie 56 – gałąź zostaje tylko do wglądu.
+- **Wygląd:** zamiast motywu „korytarza” (tabliczki z gradientem, lamperia) płaskie powierzchnie z cienkimi liniami;
+  granatowy pasek boczny czatu i nagłówek panelu w obu trybach, aktywny pokój z żółtym znacznikiem z lewej, żółty kwadrat
+  jako znak marki, karta logowania na dwukolorowym tle, pole wiadomości i „Wyślij” zaokrąglone, nagłówki kolumn
+  i sekcji drukowanymi literami. Celowo bez gradientów, „szklanych” efektów, emoji i ikon z bibliotek – zostaje własny
+  krój Overpass i trzy kolory z promptu 54.
+- **Tryb jasny / ciemny:** oba motywy opisane tymi samymi tokenami (`--bg`, `--surface`, `--text`, `--primary`…);
+  w ciemnym przyciski główne błękitne z granatowym tekstem. Nowy `static/theme.js` ładowany w `<head>` bez `defer`
+  (motyw ustawiony przed narysowaniem strony – bez mignięcia jasnego tła, zgodnie z CSP `script-src 'self'`);
+  przełącznik na ekranie logowania, w czacie obok „Wyloguj” i w nagłówku panelu; wybór w `localStorage`, bez wyboru
+  zgodnie z ustawieniem systemu (`prefers-color-scheme`), stan w `aria-pressed`.
+- Znalezione w trakcie: styl `main` / `header` czatu działał też na panel (pas innego tła za kartami) – zawężony do `#app`;
+  separator „·” w liczniku użytkowników źle się składał w kroju Overpass – zastąpiony przecinkami.
+- **Testy:** 314 passed (18 przeglądarkowych, Edge) – nowy `test_theme_toggle_switches_and_is_remembered`; wygląd
+  sprawdzony zrzutami ekranu (logowanie, czat, panel – w obu trybach, oraz telefon).
+- Dokumentacja: README, `testing.md`.
+
+### 56. Tryb ciemny w oryginalnej kolorystyce (2026-12-14, 18:45)
+
+System: Windows.
+
+Prompt: wrócić do gałęzi głównej (kolorystyka z promptów 54–55 odrzucona), a wybór trybu jasnego / ciemnego przygotować
+do wersji głównej – najpierw na osobnej gałęzi testowej.
+
+- Powrót na `main`, z niej nowa gałąź **`test-tryb-ciemny`**; gałąź `test-kolorystyka` zostaje bez zmian (na GitHubie).
+- **Tryb ciemny w motywie „korytarza”:** ten sam korytarz po godzinach – ściany i tabliczki w ciemnej szarozieleni,
+  lamperia i lampki bez zmian. Zmienne `:root` dostały odpowiedniki w `:root[data-theme="dark"]`; kolory wpisane
+  dotąd na sztywno (podświetlenia, górny odcień tabliczki, pole wiadomości, tło przycisku SSO, tekst plakietek,
+  tło komunikatów) zamienione na zmienne. Nowa zmienna `--zielen-tekst` – zieleń lamperii jako kolor tekstu i obwódek
+  jest w ciemnym trybie rozjaśniona (inaczej za słaby kontrast); „Wyślij” na lamperii zostaje jasny w obu trybach.
+- **Przełącznik:** `static/theme.js` z gałęzi `test-kolorystyka` (niezależny od kolorów) – ładowany w `<head>` bez `defer`,
+  wybór w `localStorage`, bez wyboru zgodnie z systemem; przycisk na ekranie logowania, w czacie obok „Wyloguj”
+  i w nagłówku panelu.
+- Przy okazji: separator „·” w liczniku użytkowników panelu zastąpiony przecinkami (zła odległość w kroju Overpass).
+- **Testy:** 314 passed (18 przeglądarkowych, Edge) – `test_theme_toggle_switches_and_is_remembered` z poprzedniej
+  gałęzi; zrzuty ekranu logowania, czatu i panelu w obu trybach.
+- Dokumentacja: README, `testing.md`.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 i 50–53 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 i 50–56 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

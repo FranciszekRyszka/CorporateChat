@@ -19,6 +19,8 @@ Wersja po audycie bezpieczeństwa: luki z raportu `dokumentacja/owasp.md` są na
   usuniętych pokoi (niewidoczne dla użytkowników).
 - Dziennik audytu zdarzeń bezpieczeństwa (JSON).
 - Interfejs w przeglądarce, bez zależności frontendowych i bez kodu z zewnętrznych serwerów.
+- Tryb jasny i ciemny do wyboru (przycisk na ekranie logowania, w czacie obok „Wyloguj” i w nagłówku panelu);
+  wybór zapamiętuje przeglądarka, a bez wyboru obowiązuje ustawienie systemu.
 
 ## Reguły biznesowe
 
@@ -58,6 +60,7 @@ models.py          # modele ORM: users, user_identities, sessions, rooms, room_m
 schemas.py         # schematy Pydantic odpowiedzi/żądań
 database.py        # dwie bazy: silniki SQLAlchemy i wspólna sesja
 static/            # interfejs: czat (index.html, app.js, style.css), panel (admin.html, admin.js, admin.css),
+                   #   motyw jasny / ciemny (theme.js),
                    #   czcionki Overpass i Overpass Mono serwowane lokalnie (fonts/, licencja OFL)
 tests/             # testy pytest
 .github/workflows/ # GitHub Actions: testy (także przeglądarkowe w Playwright) i audyt zależności

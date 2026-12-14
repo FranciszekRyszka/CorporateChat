@@ -187,7 +187,7 @@ async function loadUsers() {
   $("usersTable").replaceChildren(...rows);
   const count = status => users.filter(u => u.status === status).length;
   $("usersSummary").textContent = users.length
-    ? `Aktywni teraz: ${count("online")} · zalogowani bez otwartego czatu: ${count("zalogowany")} · wszystkich kont: ${users.length}`
+    ? `Aktywni teraz: ${count("online")}, zalogowani bez otwartego czatu: ${count("zalogowany")}, wszystkich kont: ${users.length}`
     : "";
   $("usersEmpty").classList.toggle("hidden", users.length > 0);
 }

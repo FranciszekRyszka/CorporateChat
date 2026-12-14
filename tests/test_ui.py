@@ -96,3 +96,44 @@ def test_archived_messages_are_read_only_in_chat(live_server, open_page):
     assert archived.locator("button.del").count() == 0  # tylko do odczytu
     assert page.locator("#messages .msg.message:not(.archived) button.del").count() == 1  # własna, bieżąca
 
+
+
+@pytest.mark.browser
+def test_theme_toggle_switches_and_is_remembered(live_server, open_page):
+    """Użytkownik wybiera tryb jasny albo ciemny; wybór działa od razu, w całej stronie i po ponownym wczytaniu."""
+    page = open_page(live_server, "czat")
+    page.wait_for_selector("#authForm:not(.hidden)")
+    toggle = page.locator("#auth .theme-toggle")
+    background = "() => getComputedStyle(document.body).backgroundColor"
+    page.evaluate("() => document.documentElement.dataset.theme = 'light'")
+    light = page.evaluate(background)
+
+    page.evaluate("() => localStorage.removeItem('corporatechat-theme')")
+    page.reload()
+    page.wait_for_selector("#authForm:not(.hidden)")
+    start = page.evaluate("() => document.documentElement.dataset.theme")
+    assert start in ("light", "dark")  # bez wyboru – zgodnie z ustawieniem systemu
+    if start == "dark":
+        toggle.click()
+    assert page.evaluate("() => document.documentElement.dataset.theme") == "light"
+    assert toggle.text_content() == "Tryb ciemny" and toggle.get_attribute("aria-pressed") == "false"
+
+    toggle.click()
+    assert page.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    assert toggle.text_content() == "Tryb jasny" and toggle.get_attribute("aria-pressed") == "true"
+    page.wait_for_function(f"() => ({background})() !== {light!r}")  # kolory faktycznie się zmieniły
+
+    page.reload()  # wybór zapamiętany w przeglądarce, ustawiony przed narysowaniem strony
+    page.wait_for_selector("#authForm:not(.hidden)")
+    assert page.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    assert page.locator("#auth .theme-toggle").text_content() == "Tryb jasny"
+
+    page.fill("#username", "ala")  # przełącznik jest też w czacie, obok „Wyloguj”
+    page.fill("#password", TEST_PASSWORD)
+    page.click("#registerBtn")
+    page.fill("#password2", TEST_PASSWORD)
+    page.click("#createBtn")
+    page.wait_for_selector("#app:not(.hidden)")
+    page.click(".me .theme-toggle")
+    assert page.evaluate("() => [document.documentElement.dataset.theme, localStorage.getItem('corporatechat-theme')]") \
+        == ["light", "light"]

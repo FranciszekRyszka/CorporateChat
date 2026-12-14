@@ -5,10 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CorporateChat</title>
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script>
 <script src="/static/app.js" defer></script>
 </head>
 <body>
 <section id="auth" class="entrance hidden">
+  <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Tryb ciemny</button>
   <div class="card">
     <h1 class="brand">CorporateChat</h1>
     <p class="tagline">Czat zespołów projektowych</p>
@@ -59,7 +61,7 @@
         <button>Utwórz pokój</button>
       </form>
     </details>
-    <div class="me band"><span id="me"></span><button id="logoutBtn" type="button" class="link">Wyloguj</button></div>
+    <div class="me band"><span id="me"></span><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Tryb ciemny</button><button id="logoutBtn" type="button" class="link">Wyloguj</button></div>
   </aside>
   <main>
     <header>

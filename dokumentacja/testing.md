@@ -37,12 +37,12 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | `tests/test_databases.py` | 6 | – | Podział danych na `users.db`, `messages.db` i `archive.db`, przechowywanie haseł i tokenów |
 | `tests/test_archive.py` | 23 | 1 × `browser` | Archiwum wiadomości: wiek, usunięte pokoje, historia tylko do odczytu, odporność na awarię, okres archiwizacji ustawiany w panelu |
 | `tests/test_websocket.py` | 7 | – | Czat na żywo przez WebSocket |
-| `tests/test_ui.py` | 7 | 7 × `browser` | Interfejs czatu w przeglądarce: zakładanie konta z powtórzeniem hasła, komunikaty o regułach hasła, wiadomości z archiwum |
+| `tests/test_ui.py` | 8 | 8 × `browser` | Interfejs czatu w przeglądarce: zakładanie konta z powtórzeniem hasła, komunikaty o regułach hasła, wiadomości z archiwum, przełącznik trybu jasnego / ciemnego |
 | `tests/test_security_owasp.py` | 75 | `security` | Znaleziska z `owasp.md` (A01–A10) |
 | `tests/test_security_xss.py` | 82 | `security`, 4 × `browser` | Cross-Site Scripting (czat i panel administratora) |
 | `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
 | `tests/test_admin.py` | 65 | `security`, 3 × `browser` | Panel administratora: użytkownicy, blokady, hasła tymczasowe |
-| **Razem** | **313** | | |
+| **Razem** | **314** | | |
 
 Znaczniki są zarejestrowane w `pytest.ini`:
 
@@ -451,3 +451,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-12-14 | macOS 27.2.1 | 312 passed (w tym 17 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Okres archiwizacji ustawiany w panelu: 13 nowych testów w `test_archive.py` (w tym przeglądarkowy), `PUT /admin/api/archive` w teście dostępu do panelu |
 | 2026-12-14 | Windows 11 | 313 passed (w tym 17 przeglądarkowych, Edge) | Status aktywności użytkowników w panelu: nowy `test_users_have_activity_status`, test przeglądarkowy blokady sprawdza kolumnę „Status” i licznik aktywnych |
 | 2026-12-14 | Windows 11 | 313 passed (w tym 17 przeglądarkowych, Edge) | Administrator w panelu widoczny jako aktywny: `test_users_have_activity_status` rozszerzony o sesję panelu (wylogowanie, wygaśnięcie), test przeglądarkowy sprawdza „panel administratora” |
+| 2026-12-14 | Windows 11 | 314 passed (w tym 18 przeglądarkowych, Edge) | Gałąź `test-tryb-ciemny`: tryb jasny / ciemny w oryginalnej kolorystyce; nowy `test_theme_toggle_switches_and_is_remembered` (przełączenie, zmiana kolorów, zapamiętanie po odświeżeniu, przełącznik w czacie) |

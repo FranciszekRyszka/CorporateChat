@@ -7,10 +7,12 @@
 <title>CorporateChat – panel administratora</title>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/admin.css">
+<script src="/static/theme.js"></script>
 <script src="/static/admin.js" defer></script>
 </head>
 <body class="admin">
 <section id="adminAuth" class="entrance hidden">
+  <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Tryb ciemny</button>
   <div class="card">
     <p class="brand">CorporateChat</p>
     <h1 class="tagline">Panel administratora</h1>
@@ -52,6 +54,7 @@
     <p class="brand">CorporateChat</p>
     <h1>Panel administratora</h1>
     <span class="who">Zalogowany: <strong id="adminName"></strong>. Sesja wygasa po <span id="sessionMinutes"></span> min bezczynności.</span>
+    <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Tryb ciemny</button>
     <a href="/">Wróć do czatu</a>
     <button id="adminLogout" type="button" class="link">Wyloguj</button>
   </header>
