@@ -61,6 +61,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 54 | 2026-12-14, 17:56 | „Chciałbym, żebys zrobił testową wersje z innymi kolorami w szacie graficznej. Chciałbym, żeby głównymi kolorami były #62A7EA oraz #0C1B48, a kolor #F2EA1E będzie wykorzystany jako akcent…” | Gałąź `test-kolorystyka` (poza `main`): granat i błękit jako kolory główne, żółty jako akcent; zmiany tylko w CSS |
 | 55 | 2026-12-14, 18:04 | „tak, wypchnij gałąź test-kolorystyka. Chciałbym, żeby strona wyglądała jednak nowocześniej, ale nadal nie jakby była wygenerowana przez AI. Chciałbym dołożyć również możliwość wybrania trybu ciemnego…” | Push gałęzi; na `test-kolorystyka` nowocześniejszy wygląd (płaskie powierzchnie, granatowy pasek boczny) i przełącznik trybu jasny / ciemny; 314 testów |
 | 56 | 2026-12-14, 18:45 | „Możemy cofnąć się do głownej gałęzi, nie odpowiada mi ta kolorystyka. Chciałbym natomiast, żeby możliwość wyboru pomiędzy trybem ciemnym a trybem jasnym trafiła do głównej wersji. Najpier jednka chcę, żebyś zrobił to jako osobną testową gałąź” | Powrót do `main`; gałąź `test-tryb-ciemny`: oryginalna kolorystyka z trybem ciemnym i przełącznikiem; 314 testów |
+| 57 | 2026-12-14, 19:02 | „Ciemny motyw jest w porządku, mam jedynie zastrzeżenia do przycisku zmieniającego motywy. Jest on moim zdaniem w złym miejscu, ponieważ zasłania nick użytkownika…” | Przełącznik jako okrągła ikona (księżyc / słońce) w nagłówku listy pokoi zamiast przy nicku; 314 testów |
 
 ## Szczegóły
 
@@ -783,7 +784,26 @@ do wersji głównej – najpierw na osobnej gałęzi testowej.
   gałęzi; zrzuty ekranu logowania, czatu i panelu w obu trybach.
 - Dokumentacja: README, `testing.md`.
 
+### 57. Przełącznik motywu przeniesiony i zmieniony (2026-12-14, 19:02)
+
+System: Windows.
+
+Prompt: ciemny motyw w porządku, ale przycisk przełączania zasłania nick – przenieść go albo zmienić jego wygląd
+(ewentualnie przebudować fragment z nickiem i przyciskami).
+
+- Gałąź `test-tryb-ciemny` (dalej poza `main`).
+- **Miejsce:** w czacie przycisk przeniesiony z paska z nickiem do nagłówka listy pokoi, obok nazwy „CorporateChat”
+  (nowy `div.side-head`); na dole zostają tylko nick i „Wyloguj” – mieści się nawet długi nick. Na telefonie przycisk
+  jest u góry wysuwanej listy pokoi. Na ekranie logowania (prawy górny róg) i w nagłówku panelu bez zmiany miejsca.
+- **Wygląd:** zamiast przycisku z napisem okrągła ikona 2 rem rysowana w CSS – księżyc w trybie jasnym, słońce
+  w ciemnym (pokazuje, na co się przełączy). Napis „Tryb ciemny” / „Tryb jasny” zostaje dla czytników ekranu
+  (`visually-hidden`) i jako podpowiedź (`title`); stan nadal w `aria-pressed`.
+- **Testy:** 314 passed (18 przeglądarkowych, Edge) – test przełącznika sprawdza, że w pasku z nickiem nie ma już
+  przycisku, i przełącza motyw z nagłówka listy pokoi; zrzuty ekranu (czat w obu trybach z długim nickiem, panel,
+  logowanie, telefon).
+- Dokumentacja: README, `testing.md`.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 i 50–56 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 i 50–57 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

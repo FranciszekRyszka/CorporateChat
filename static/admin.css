@@ -15,6 +15,8 @@ body.admin { min-height: 100vh; }
 .admin-header .who { flex: 1; font-size: 0.85rem; color: #c3d6cc; }
 .admin-header .who strong { color: #fff; }
 .admin-header a { color: #fff; text-underline-offset: 3px; }
+.admin-header .theme-toggle { color: #fff; border-color: rgba(255, 255, 255, 0.45); }
+.admin-header .theme-toggle:hover { background: rgba(255, 255, 255, 0.12); border-color: #fff; }
 
 .sections { max-width: 62rem; margin: 2rem auto 4rem; padding: 0 1.5rem; display: flex; flex-direction: column; gap: 1.5rem; }
 .box { background: var(--tynk); border: 1px solid var(--linia); border-radius: 3px; padding: 1.25rem 1.5rem 1.5rem; }

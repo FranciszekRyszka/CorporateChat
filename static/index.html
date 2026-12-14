@@ -10,7 +10,7 @@
 </head>
 <body>
 <section id="auth" class="entrance hidden">
-  <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Tryb ciemny</button>
+  <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false" title="Przełącz na tryb ciemny"><span class="visually-hidden" data-theme-label>Tryb ciemny</span></button>
   <div class="card">
     <h1 class="brand">CorporateChat</h1>
     <p class="tagline">Czat zespołów projektowych</p>
@@ -47,7 +47,10 @@
 
 <div id="app" class="hidden">
   <aside>
-    <p class="brand">CorporateChat</p>
+    <div class="side-head">
+      <p class="brand">CorporateChat</p>
+      <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false" title="Przełącz na tryb ciemny"><span class="visually-hidden" data-theme-label>Tryb ciemny</span></button>
+    </div>
     <h2 class="label" id="roomsLabel">Pokoje</h2>
     <ul id="rooms" aria-labelledby="roomsLabel"></ul>
     <details class="new-room">
@@ -61,7 +64,7 @@
         <button>Utwórz pokój</button>
       </form>
     </details>
-    <div class="me band"><span id="me"></span><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Tryb ciemny</button><button id="logoutBtn" type="button" class="link">Wyloguj</button></div>
+    <div class="me band"><span id="me"></span><button id="logoutBtn" type="button" class="link">Wyloguj</button></div>
   </aside>
   <main>
     <header>

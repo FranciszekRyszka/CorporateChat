@@ -17,7 +17,8 @@
     root.dataset.theme = theme;
     for (const button of document.querySelectorAll("[data-theme-toggle]")) {
       const dark = theme === "dark";
-      button.textContent = dark ? "Tryb jasny" : "Tryb ciemny";
+      const label = button.querySelector("[data-theme-label]") || button;  // napis dla czytników ekranu
+      label.textContent = dark ? "Tryb jasny" : "Tryb ciemny";
       button.setAttribute("aria-pressed", String(dark));
       button.title = dark ? "Przełącz na tryb jasny" : "Przełącz na tryb ciemny";
     }

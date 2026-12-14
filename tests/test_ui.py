@@ -128,12 +128,13 @@ def test_theme_toggle_switches_and_is_remembered(live_server, open_page):
     assert page.evaluate("() => document.documentElement.dataset.theme") == "dark"
     assert page.locator("#auth .theme-toggle").text_content() == "Tryb jasny"
 
-    page.fill("#username", "ala")  # przełącznik jest też w czacie, obok „Wyloguj”
+    page.fill("#username", "ala")  # przełącznik jest też w czacie – w nagłówku listy pokoi, nie przy nicku
     page.fill("#password", TEST_PASSWORD)
     page.click("#registerBtn")
     page.fill("#password2", TEST_PASSWORD)
     page.click("#createBtn")
     page.wait_for_selector("#app:not(.hidden)")
-    page.click(".me .theme-toggle")
+    assert page.locator(".me .theme-toggle").count() == 0
+    page.click(".side-head .theme-toggle")
     assert page.evaluate("() => [document.documentElement.dataset.theme, localStorage.getItem('corporatechat-theme')]") \
         == ["light", "light"]
