@@ -16,7 +16,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page, expect, sync_playwright
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "deploy" / "authelia"
 CHAT = "https://chat.corporatechat.localhost:8443"
@@ -40,6 +41,23 @@ def demo_account() -> tuple[str, str]:
     lines = (EXAMPLE / "secrets" / "konto-testowe.txt").read_text(encoding="utf-8").splitlines()
     fields = dict(line.split(": ", 1) for line in lines)
     return fields["Login"], fields["Hasło"]
+
+
+def open_page(page: Page, url: str, attempts: int = 5) -> None:
+    """Pierwsze otwarcie strony z ponowieniem przy ERR_NETWORK_CHANGED.
+
+    Chromium przerywa żądanie, gdy wykryje zmianę interfejsów sieciowych – a Docker tworzy je chwilę wcześniej
+    (sieci i interfejsy kontenerów stosu). To stan maszyny potoku, nie błąd aplikacji, więc tylko ten błąd jest ponawiany.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            page.goto(url)
+            return
+        except PlaywrightError as exc:
+            if "ERR_NETWORK_CHANGED" not in str(exc) or attempt == attempts:
+                raise
+            print(f"…     ERR_NETWORK_CHANGED – ponowienie {attempt}/{attempts - 1}")
+            page.wait_for_timeout(1000)
 
 
 def main() -> None:
@@ -66,7 +84,7 @@ def main() -> None:
         context.set_default_timeout(TIMEOUT_MS)
         page = context.new_page()
 
-        page.goto(CHAT)
+        open_page(page, CHAT)
         button = page.locator("#ssoBtn")
         expect(button).to_have_text("Zaloguj przez Authelia")
         button.click()

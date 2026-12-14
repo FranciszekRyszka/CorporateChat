@@ -941,6 +941,10 @@ System: macOS.
   Poprawka: `.env` z `RUN_UID`/`RUN_GID` zamiast `RUN_AS`, tmpfs Caddy z `uid`/`gid`/`mode=0700`, nowy krok potoku
   sprawdzający brak błędów w logach Caddy i Authelii (poza celowo błędnym hasłem), test w `test_compose.py` (28).
   Trzeci push.
+- Trzeci przebieg (`59a28ff`): logi Caddy bez błędów (zapis do tmpfs działa); TLS, issuer i PKCE – OK, ale pierwsze
+  otwarcie strony w Chromium przerwał `net::ERR_NETWORK_CHANGED` – Chromium wykrył zmianę interfejsów sieciowych
+  tworzonych chwilę wcześniej przez Dockera (stan maszyny potoku, nie błąd aplikacji). Poprawka: ponowienie pierwszego
+  `goto` tylko przy tym błędzie (do 5 prób co 1 s). Czwarty push.
 
 ## Uwagi
 
