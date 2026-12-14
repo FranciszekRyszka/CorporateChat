@@ -200,9 +200,10 @@ const ARCHIVE_REASONS = {
   "usunięty pokój": "z usuniętych pokoi – niewidoczne dla użytkowników",
 };
 
-async function loadArchive() {
-  const archive = await api("GET", "/archive");
-  $("archiveInfo").textContent = `Wiadomości starsze niż ${archive.after_days} dni i wiadomości usuniętych pokoi ` +
+const days = n => `${n} ${n === 1 ? "dzień" : "dni"}`;
+
+function showArchive(archive) {
+  $("archiveInfo").textContent = `Wiadomości starsze niż ${days(archive.after_days)} i wiadomości usuniętych pokoi ` +
     `trafiają do pliku archive.db (przy starcie serwera i co godzinę). Treść czyta się bezpośrednio z tej bazy. ` +
     `W archiwum: ${archive.total}.`;
   $("archiveStats").replaceChildren(...Object.entries(archive.by_reason).map(([reason, count]) => {
@@ -210,7 +211,32 @@ async function loadArchive() {
     li.textContent = `${count} – ${ARCHIVE_REASONS[reason] || reason}`;
     return li;
   }));
+  $("archiveDays").min = archive.min_days;
+  $("archiveDays").max = archive.max_days;
+  $("archiveDays").value = archive.after_days;
+  $("archiveDays").dataset.current = archive.after_days;
+  $("archiveHint").textContent = `Od ${archive.min_days} do ${archive.max_days} dni, np. 14 = dwa tygodnie ` +
+    `(domyślnie ${archive.default_days}). Krótszy okres przenosi starsze wiadomości od razu; dłuższy nie przywraca ` +
+    `do czatu tych, które są już w archiwum.`;
 }
+
+async function loadArchive() {
+  showArchive(await api("GET", "/archive"));
+}
+
+$("archiveForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const wanted = Number($("archiveDays").value);
+  const current = Number($("archiveDays").dataset.current);
+  if (wanted < current && !confirm(`Wiadomości starsze niż ${days(wanted)} trafią do archiwum od razu ` +
+      `(w czacie zostaną tylko do odczytu). Kontynuować?`)) return;
+  try {
+    const archive = await api("PUT", "/archive", {after_days: wanted});
+    showArchive(archive);
+    setResult("archiveResult", `Zapisano: archiwizacja po ${days(archive.after_days)}. ` +
+      `Przeniesiono teraz: ${archive.archived_now}.`, true);
+  } catch (err) { setResult("archiveResult", err.message, false); }
+});
 
 $("refreshUsers").addEventListener("click", () => loadUsers().catch(err => alert(err.message)));
 

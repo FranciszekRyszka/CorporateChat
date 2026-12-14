@@ -9,7 +9,7 @@ Wersja po audycie bezpieczeństwa: luki z raportu `dokumentacja/owasp.md` są na
   „low memory”: 64 MiB, t=3, p=4) z losową solą. Hash ze starszymi parametrami jest przeliczany przy najbliższym logowaniu.
 - Logowanie przez firmowe SSO (OpenID Connect): Keycloak, Authentik i inni dostawcy OIDC.
 - Panel administratora (`/admin`): wszyscy użytkownicy, blokowanie kont, hasło tymczasowe, spięcie z dostawcą tożsamości,
-  liczba wiadomości w archiwum.
+  liczba wiadomości w archiwum i okres archiwizacji.
 - Pokoje projektowe: domyślnie `general`, `projekt-alpha`, `projekt-beta`; użytkownicy tworzą własne, publiczne lub prywatne.
 - Pokoje prywatne: niewidoczne dla obcych, członków dodaje właściciel.
 - Wiadomości w czasie rzeczywistym (WebSocket), zapisywane w osobnej bazie SQLite.
@@ -33,7 +33,8 @@ Wersja po audycie bezpieczeństwa: luki z raportu `dokumentacja/owasp.md` są na
   automatycznie do niego dołącza; przez REST służy do tego `POST /rooms/{room}/join`.
 - **Wiadomość**: niepusta, maks. 2000 znaków. Znaki niewidoczne i sterujące (np. odwracające kierunek tekstu) są usuwane.
   Usunąć ją może autor albo właściciel pokoju – znika z czatu, ale zostaje w bazie z datą i autorem usunięcia.
-- **Archiwum**: wiadomości starsze niż 30 dni (`ARCHIVE_AFTER_DAYS`) trafiają do `archive.db` – przy starcie serwera i co godzinę.
+- **Archiwum**: wiadomości starsze niż 30 dni trafiają do `archive.db` – przy starcie serwera i co godzinę. Okres (1–3650 dni,
+  np. 14 = dwa tygodnie) zmienia administrator w panelu; bez tego ustawienia obowiązuje `ARCHIVE_AFTER_DAYS`.
   W czacie są dalej widoczne, tylko do odczytu (etykieta „archiwum”, bez „Usuń”). Usunięcie pokoju – prywatnego lub
   publicznego – od razu przenosi jego wiadomości do archiwum; tych użytkownicy już nie widzą.
 - **Blokada konta** (panel administratora): zablokowane konto nie loguje się hasłem ani przez SSO, wszystkie jego sesje
@@ -117,7 +118,7 @@ Blokady, hasła tymczasowe i archiwum to nowe tabele i nowy plik – istniejące
 | `SSL_CERTFILE`, `SSL_KEYFILE` | brak | Certyfikat i klucz TLS dla `python main.py` (HTTPS i `wss://` bez reverse proxy) |
 | `PORT` | `8000` | Port dla `python main.py` |
 | `USERS_DATABASE_URL`, `MESSAGES_DATABASE_URL`, `ARCHIVE_DATABASE_URL` | pliki obok kodu | Adresy baz danych |
-| `ARCHIVE_AFTER_DAYS` | `30` | Po ilu dniach wiadomość trafia do archiwum (w czacie zostaje tylko do odczytu) |
+| `ARCHIVE_AFTER_DAYS` | `30` | Po ilu dniach wiadomość trafia do archiwum (w czacie zostaje tylko do odczytu); wartość domyślna – ustawienie z panelu ma pierwszeństwo |
 
 ### Logowanie przez SSO (Keycloak, Authentik)
 
@@ -217,7 +218,9 @@ a w bazie jest tylko jego skrót. Nowy klucz można też wygenerować na serwerz
   ważnych sesji, pokoje, w których osoba jest teraz połączona, stan konta (zablokowane, hasło tymczasowe). Akcje:
   **Zablokuj / Odblokuj** (blokada kończy wszystkie sesje i zamyka połączenia) oraz **Hasło tymczasowe** (pokazywane raz;
   użytkownik ustawia własne przy logowaniu). Własnego konta nie da się z panelu zablokować ani zresetować.
-- **Archiwum wiadomości** – ile wiadomości jest w `archive.db` i z jakiego powodu (bez treści – tę czyta się z pliku bazy).
+- **Archiwum wiadomości** – ile wiadomości jest w `archive.db` i z jakiego powodu (bez treści – tę czyta się z pliku bazy)
+  oraz **okres archiwizacji** w dniach (1–3650). Skrócenie przenosi starsze wiadomości od razu (po potwierdzeniu),
+  wydłużenie nie przywraca do czatu wiadomości już zarchiwizowanych. Ustawienie jest w `users.db` (`app_settings`).
 - **Dostawca tożsamości (SSO)** – spięcie z Keycloakiem, Authentikiem lub innym dostawcą OIDC, test połączenia,
   włączanie i wyłączanie logowania hasłem w czacie. Zmiany działają od razu, bez restartu.
 - **Administratorzy** – lista i jednorazowy klucz dla nowego administratora (pokazywany tylko raz).
@@ -313,7 +316,8 @@ API panelu (`/admin/api/...`) wymaga sesji panelu (ciasteczko `admin_session`), 
 | `GET` | `/admin/api/users` | Wszyscy użytkownicy ze stanem konta i liczbą sesji |
 | `POST`, `DELETE` | `/admin/api/users/{username}/block` | Zablokowanie (koniec wszystkich sesji) / odblokowanie konta |
 | `POST` | `/admin/api/users/{username}/temporary-password` | Hasło tymczasowe: `{"temporary_password": "...", "valid_hours": 72}`, pokazywane raz |
-| `GET` | `/admin/api/archive` | Liczba wiadomości w archiwum według powodu (bez treści) |
+| `GET` | `/admin/api/archive` | Liczba wiadomości w archiwum według powodu (bez treści) i okres archiwizacji |
+| `PUT` | `/admin/api/archive` | `{after_days}` – nowy okres archiwizacji (1–3650 dni); od razu archiwizuje i zwraca `archived_now` |
 | `GET` | `/admin/api/admins` | Administratorzy |
 | `POST` | `/admin/api/setup-keys` | Jednorazowy klucz dla nowego administratora |
 | `GET`, `PUT` | `/admin/api/sso` | Konfiguracja dostawcy tożsamości (sekret tylko do zapisu) |

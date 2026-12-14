@@ -190,7 +190,9 @@ def test_admin_session_cookie_is_protected(client):
 ADMIN_ENDPOINTS = [("GET", "/admin/api/me"), ("GET", "/admin/api/users"), ("GET", "/admin/api/admins"),
                    ("GET", "/admin/api/sso"), ("POST", "/admin/api/setup-keys"), ("PUT", "/admin/api/login-settings"),
                    ("POST", "/admin/api/users/ala/block"), ("DELETE", "/admin/api/users/ala/block"),
-                   ("POST", "/admin/api/users/ala/temporary-password"), ("GET", "/admin/api/archive")]
+                   ("POST", "/admin/api/users/ala/temporary-password"), ("GET", "/admin/api/archive"),
+                   ("PUT", "/admin/api/archive")]
+PUT_BODIES = {"/admin/api/login-settings": {"local_login": True}, "/admin/api/archive": {"after_days": 14}}
 
 
 @pytest.mark.parametrize(("method", "path"), ADMIN_ENDPOINTS, ids=[p for _, p in ADMIN_ENDPOINTS])
@@ -198,7 +200,7 @@ def test_admin_api_requires_admin_session(client, method, path):
     as_user("ala")
     setup_admin(client)
     client.cookies.clear()
-    body = {"local_login": True} if method == "PUT" else None
+    body = PUT_BODIES.get(path) if method == "PUT" else None
     attempts = {
         "brak sesji": {},
         "sesja czatu zwykłego użytkownika": as_user("ala"),

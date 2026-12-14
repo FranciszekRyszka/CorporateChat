@@ -4,7 +4,7 @@ Reguły biznesowe (format nicku, nazwy pokoju, siła hasła) sprawdza services.p
 i WebSocket korzystały z tych samych reguł i komunikatów. Tutaj są tylko twarde górne limity
 długości, które odrzucają przerośnięte dane, zanim trafią do logiki (owasp.md A06-1).
 """
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt
 
 # Zapas ponad limity z services.py: dokładny komunikat o długości daje services, a tu odcinamy nadużycia.
 _FIELD_LIMIT = 4096
@@ -92,3 +92,8 @@ class SsoConfigIn(_Request):
 
 class LoginSettingsIn(_Request):
     local_login: bool
+
+
+class ArchiveSettingsIn(_Request):
+    # Liczba całkowita i zakres sprawdza services.save_archive_after – z komunikatem po polsku także dla np. 1.5.
+    after_days: StrictInt | StrictFloat

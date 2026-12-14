@@ -1,6 +1,9 @@
 """Archiwum wiadomości (archive.db): wiadomości starsze niż ARCHIVE_AFTER_DAYS i wiadomości usuniętych pokoi."""
+import json
+import logging
 from datetime import timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
@@ -9,7 +12,7 @@ import services
 from conftest import as_user
 from database import SessionLocal, archive_engine, messages_engine
 from models import ArchivedMessage, Message
-from test_admin import admin_headers
+from test_admin import ADMIN_PASSWORD, admin_headers, audit_records
 
 OLD = services.ARCHIVE_AFTER + timedelta(days=1)
 
@@ -150,4 +153,103 @@ def test_admin_sees_archive_statistics(client):
     make_old(ids)
     archive()
     stats = client.get("/admin/api/archive", headers=admin_headers()).json()
-    assert stats == {"after_days": services.ARCHIVE_AFTER.days, "total": 2, "by_reason": {"wiek": 2}}
+    assert stats == {"after_days": services.ARCHIVE_AFTER.days, "default_days": services.ARCHIVE_AFTER.days,
+                     "min_days": 1, "max_days": 3650, "total": 2, "by_reason": {"wiek": 2}}
+
+
+# --- Okres archiwizacji ustawiany w panelu administratora ------------------------------------------
+
+def set_archive_days(client, days, **headers):
+    return client.put("/admin/api/archive", json={"after_days": days}, headers={**admin_headers(), **headers})
+
+
+def test_admin_shortens_archive_period(client, caplog):
+    caplog.set_level(logging.INFO)
+    ids = post_messages("ala", "general", ["sprzed 3 tygodni", "sprzed tygodnia"])
+    make_old(ids[:1], timedelta(days=21))
+    make_old(ids[1:], timedelta(days=7))
+    assert archive() == 0  # domyślnie 30 dni
+
+    res = set_archive_days(client, 14)
+    assert res.status_code == 200
+    assert res.json()["after_days"] == 14 and res.json()["archived_now"] == 1  # od razu, bez czekania godziny
+    assert [(m["text"], m["archived"]) for m in history(client)] == [("sprzed 3 tygodni", True), ("sprzed tygodnia", False)]
+
+    event = next(e for e in audit_records(caplog) if e["event"] == "archive_settings_changed")
+    assert (event["user"], event["previous_days"], event["after_days"], event["archived_now"]) == ("szef", 30, 14, 1)
+
+
+def test_archive_period_is_kept_and_used_later(client):
+    assert set_archive_days(client, 14).status_code == 200
+    with SessionLocal() as db:
+        assert services.archive_after(db) == timedelta(days=14)
+    ids = post_messages("ala", "general", ["sprzed 15 dni"])
+    make_old(ids, timedelta(days=15))
+    with TestClient(main.app):  # ponowne uruchomienie – ustawienie z bazy, nie domyślne 30 dni
+        pass
+    assert history(client)[0]["archived"] is True
+    assert client.get("/admin/api/archive", headers=admin_headers()).json()["after_days"] == 14
+
+
+def test_longer_period_does_not_restore_archived_messages(client):
+    ids = post_messages("ala", "general", ["sprzed 20 dni"])
+    make_old(ids, timedelta(days=20))
+    assert set_archive_days(client, 14).json()["archived_now"] == 1
+    assert set_archive_days(client, 60).json()["archived_now"] == 0
+    assert history(client)[0]["archived"] is True  # zostaje w archiwum, tylko do odczytu
+
+
+@pytest.mark.parametrize("days", [0, -5, 3651, 1.5], ids=["zero", "ujemne", "ponad-10-lat", "ulamek"])
+def test_archive_period_out_of_range_is_rejected(client, days):
+    res = set_archive_days(client, days)
+    assert res.status_code == 422
+    assert res.json()["detail"] == "Okres archiwizacji: od 1 do 3650 dni"
+    assert client.get("/admin/api/archive", headers=admin_headers()).json()["after_days"] == 30
+
+
+@pytest.mark.parametrize("days", ["14", True, None], ids=["tekst", "bool", "brak"])
+def test_archive_period_must_be_a_number(client, days):
+    assert set_archive_days(client, days).status_code == 422
+
+
+def test_archive_period_change_requires_same_origin(client):
+    assert set_archive_days(client, 1, Origin="https://evil.example").status_code == 403
+    with SessionLocal() as db:
+        assert services.archive_after(db) == services.ARCHIVE_AFTER
+
+
+def test_corrupted_archive_setting_falls_back_to_default(client):
+    with SessionLocal() as db:
+        services._save_setting(db, services.ARCHIVE_SETTING, "dwa tygodnie", None)
+        assert services.archive_after(db) == services.ARCHIVE_AFTER
+        db.get(services.AppSetting, services.ARCHIVE_SETTING).value = json.dumps(0)
+        db.commit()
+        assert services.archive_after(db) == services.ARCHIVE_AFTER
+
+
+@pytest.mark.browser
+def test_admin_changes_archive_period_in_browser(live_server, open_page):
+    ids = post_messages("ala", "general", ["sprzed 20 dni"])
+    make_old(ids, timedelta(days=20))
+    admin_headers("szef")  # konto administratora z hasłem ADMIN_PASSWORD
+
+    panel = open_page(live_server + "/admin", "panel")
+    panel.accept_dialogs = True  # potwierdzenie „trafią do archiwum od razu”
+    panel.wait_for_selector("#adminLogin:not(.hidden)")
+    panel.fill("#loginUsername", "szef")
+    panel.fill("#loginPassword", ADMIN_PASSWORD)
+    panel.click("#adminLogin button[type=submit]")
+    panel.wait_for_selector("#panel:not(.hidden)")
+    panel.wait_for_function("() => document.getElementById('archiveDays').value === '30'")
+
+    panel.fill("#archiveDays", "0")
+    panel.click("#saveArchive")
+    panel.wait_for_function("() => document.getElementById('archiveResult').textContent.includes('od 1 do 3650 dni')")
+
+    panel.fill("#archiveDays", "14")
+    panel.click("#saveArchive")
+    panel.wait_for_function("() => document.getElementById('archiveResult').textContent.includes('Przeniesiono teraz: 1')")
+    assert "starsze niż 14 dni" in panel.text_content("#archiveInfo")
+    assert "W archiwum: 1." in panel.text_content("#archiveInfo")
+    with SessionLocal() as db:
+        assert services.archive_after(db) == timedelta(days=14)

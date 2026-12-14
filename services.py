@@ -56,8 +56,10 @@ ADMIN_SESSION_IDLE = timedelta(minutes=int(os.getenv("ADMIN_SESSION_MINUTES", "1
 ADMIN_SESSION_MAX = timedelta(hours=4)
 SETUP_KEY_TTL = timedelta(hours=24)
 TEMPORARY_PASSWORD_TTL = timedelta(hours=72)
-# Wiadomości starsze niż ARCHIVE_AFTER trafiają do archive.db; w czacie zostają widoczne tylko do odczytu.
+# Wiadomości starsze niż próg trafiają do archive.db; w czacie zostają widoczne tylko do odczytu.
+# ARCHIVE_AFTER to wartość domyślna (zmienna ARCHIVE_AFTER_DAYS); administrator może ją zmienić w panelu (archive_after).
 ARCHIVE_AFTER = timedelta(days=int(os.getenv("ARCHIVE_AFTER_DAYS", "30")))
+ARCHIVE_AFTER_DAYS_MIN, ARCHIVE_AFTER_DAYS_MAX = 1, 3650
 ARCHIVE_BATCH = 500
 
 logger = logging.getLogger("corporatechat")
@@ -580,6 +582,7 @@ def issue_temporary_password(db: Session, admin_id: int, username: str | None) -
 
 SSO_SETTING = "sso"
 LOCAL_LOGIN_SETTING = "local_login"
+ARCHIVE_SETTING = "archive_after_days"
 
 
 def _setting(db: Session, key: str):
@@ -837,9 +840,9 @@ def _move_to_archive(db: Session, messages: list[Message], reason: str, room_nam
 
 
 def archive_messages(db: Session, now: datetime | None = None) -> int:
-    """Przenosi do archiwum wiadomości starsze niż ARCHIVE_AFTER (widoczne dalej tylko do odczytu) oraz wiadomości,
+    """Przenosi do archiwum wiadomości starsze niż archive_after(db) (widoczne dalej tylko do odczytu) oraz wiadomości,
     których pokój nie istnieje (np. po awarii przy usuwaniu pokoju – niewidoczne). Zwraca liczbę przeniesionych."""
-    cutoff = (now or utcnow()) - ARCHIVE_AFTER
+    cutoff = (now or utcnow()) - archive_after(db)
     room_names = dict(db.execute(select(Room.id, Room.name)).all())
     moved = 0
     while True:
@@ -857,9 +860,28 @@ def archive_messages(db: Session, now: datetime | None = None) -> int:
         moved += len(batch)
 
 
+def _archive_days_in_range(days) -> bool:
+    return isinstance(days, int) and not isinstance(days, bool) and ARCHIVE_AFTER_DAYS_MIN <= days <= ARCHIVE_AFTER_DAYS_MAX
+
+
+def archive_after(db: Session) -> timedelta:
+    """Po jakim czasie wiadomość trafia do archiwum: ustawienie z panelu, a bez niego ARCHIVE_AFTER_DAYS."""
+    days = _setting(db, ARCHIVE_SETTING)
+    return timedelta(days=days) if _archive_days_in_range(days) else ARCHIVE_AFTER
+
+
+def save_archive_after(db: Session, admin_id: int, days: int) -> None:
+    """Nowy próg działa od następnej archiwizacji. Wydłużenie nie przywraca do czatu wiadomości już zarchiwizowanych."""
+    if not _archive_days_in_range(days):
+        raise ValidationError(f"Okres archiwizacji: od {ARCHIVE_AFTER_DAYS_MIN} do {ARCHIVE_AFTER_DAYS_MAX} dni")
+    _save_setting(db, ARCHIVE_SETTING, days, admin_id)
+
+
 def archive_stats(db: Session) -> dict:
     """Dla panelu administratora: ile wiadomości jest w archiwum (według powodu) i po ilu dniach trafiają tam z czatu."""
     by_reason = dict(db.execute(
         select(ArchivedMessage.reason, func.count(ArchivedMessage.id)).group_by(ArchivedMessage.reason)
     ).all())
-    return {"after_days": ARCHIVE_AFTER.days, "total": sum(by_reason.values()), "by_reason": by_reason}
+    return {"after_days": archive_after(db).days, "default_days": ARCHIVE_AFTER.days,
+            "min_days": ARCHIVE_AFTER_DAYS_MIN, "max_days": ARCHIVE_AFTER_DAYS_MAX,
+            "total": sum(by_reason.values()), "by_reason": by_reason}

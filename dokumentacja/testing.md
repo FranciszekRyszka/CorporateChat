@@ -35,14 +35,14 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | `tests/fake_idp.py` | – | – | Testowy dostawca OpenID Connect zamiast Keycloaka / Authentika |
 | `tests/test_api.py` | 22 | – | REST API, konta i sesje, złożoność haseł, reguły biznesowe, pokoje prywatne |
 | `tests/test_databases.py` | 6 | – | Podział danych na `users.db`, `messages.db` i `archive.db`, przechowywanie haseł i tokenów |
-| `tests/test_archive.py` | 10 | – | Archiwum wiadomości: wiek, usunięte pokoje, historia tylko do odczytu, odporność na awarię |
+| `tests/test_archive.py` | 23 | 1 × `browser` | Archiwum wiadomości: wiek, usunięte pokoje, historia tylko do odczytu, odporność na awarię, okres archiwizacji ustawiany w panelu |
 | `tests/test_websocket.py` | 7 | – | Czat na żywo przez WebSocket |
 | `tests/test_ui.py` | 7 | 7 × `browser` | Interfejs czatu w przeglądarce: zakładanie konta z powtórzeniem hasła, komunikaty o regułach hasła, wiadomości z archiwum |
 | `tests/test_security_owasp.py` | 75 | `security` | Znaleziska z `owasp.md` (A01–A10) |
 | `tests/test_security_xss.py` | 82 | `security`, 4 × `browser` | Cross-Site Scripting (czat i panel administratora) |
 | `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
-| `tests/test_admin.py` | 63 | `security`, 3 × `browser` | Panel administratora: użytkownicy, blokady, hasła tymczasowe |
-| **Razem** | **298** | | |
+| `tests/test_admin.py` | 64 | `security`, 3 × `browser` | Panel administratora: użytkownicy, blokady, hasła tymczasowe |
+| **Razem** | **312** | | |
 
 Znaczniki są zarejestrowane w `pytest.ini`:
 
@@ -89,6 +89,10 @@ młodsze zostają; „Załaduj starsze” przechodzi płynnie przez granicę arc
 historia przez WebSocket zawiera archiwum; usunięte wiadomości zostają ukryte także w archiwum; usunięcie pokoju prywatnego
 przenosi jego wiadomości do archiwum (niewidoczne, nowy pokój o tej nazwie pusty); awaria między zapisami do dwóch baz
 nie dubluje ani nie gubi wiadomości; archiwizacja przy starcie aplikacji; statystyki archiwum w panelu bez treści.
+Okres archiwizacji z panelu: skrócenie (np. do 14 dni) przenosi starsze wiadomości od razu i trafia do dziennika audytu;
+ustawienie przetrwa restart i działa przy kolejnych archiwizacjach; wydłużenie nie przywraca wiadomości z archiwum;
+zakres 1–3650 dni z komunikatem po polsku (także dla ułamka), tekst / `true` / brak wartości odrzucane; zmiana wymaga
+tego samego `Origin`; uszkodzona wartość w bazie – powrót do `ARCHIVE_AFTER_DAYS`.
 Daty przestawiane w teście bezpośrednio w `messages.db` (`make_old`) – bez czekania 30 dni.
 
 **`test_websocket.py`** – historia po połączeniu i broadcast, odrzucenie pustej i binarnej wiadomości, zdarzenia z REST
@@ -306,13 +310,13 @@ więc testy przeglądarkowe sprawdzają też zachowanie ciasteczek `SameSite` pr
 
 Test `wrong-audience` wykrył, że Authlib domyślnie nie sprawdza `aud` (opis w `owasp.md`, „Status naprawy”).
 
-## `test_admin.py` (63 testy) – panel administratora
+## `test_admin.py` (64 testy) – panel administratora
 
 | Grupa | Testy | Co sprawdzają |
 |---|---|---|
 | Klucz instalacyjny | `test_setup_key_is_shown_at_first_start`, `test_restart_keeps_earlier_startup_key_valid`, `test_setup_key_copied_with_whitespace_is_accepted`, `test_panel_keys_survive_first_admin_creation`, `test_no_setup_key_once_admin_exists`, `test_admin_key_command_prints_working_key` | Klucz na konsoli przy pierwszym starcie (a nie w logach i nie jawnie w bazie), klucz sprzed restartu nadal działa, a po założeniu konta klucze z konsoli wygasają (klucze z panelu – nie), klucz szesnastkowy i odporny na odstępy przy wklejaniu, brak klucza, gdy administrator istnieje, polecenie `python main.py admin-key` (uruchamiane jako osobny proces) |
 | Zakładanie konta | `test_setup_requires_valid_key` (×3), `test_setup_key_is_single_use`, `test_setup_key_expires`, `test_invalid_account_data_does_not_burn_key`, `test_setup_attempts_are_throttled`, `test_admin_session_cookie_is_protected` | Zły / pusty / zgadywany klucz, jednorazowość, wygaśnięcie, błędne dane nie zużywają klucza, limit prób, ciasteczko `Path=/admin; HttpOnly; SameSite=Strict` bez daty ważności |
-| Dostęp do panelu | `test_admin_api_requires_admin_session` (×10 endpointów × 5 prób), `test_admin_login_requires_admin_role`, `test_admin_login_is_throttled`, `test_admin_session_expires_after_inactivity`, `test_admin_session_has_absolute_limit`, `test_admin_logout_and_lost_role_end_access`, `test_admin_changes_require_same_origin`, `test_admin_panel_can_be_limited_to_networks`, `test_admin_page_is_served_with_security_headers` | Bez sesji, z sesją czatu (także samego administratora), z podrobionym nickiem i zmyślonym tokenem – zawsze `401`; ten sam komunikat dla złego hasła i braku roli; limit prób; wygaśnięcie po bezczynności i po 4 h; wylogowanie i odebranie roli; CSRF; `ADMIN_ALLOWED_NETWORKS` (`TestClient(client=("10.1.2.3", …))`); nagłówki strony |
+| Dostęp do panelu | `test_admin_api_requires_admin_session` (×11 endpointów × 5 prób), `test_admin_login_requires_admin_role`, `test_admin_login_is_throttled`, `test_admin_session_expires_after_inactivity`, `test_admin_session_has_absolute_limit`, `test_admin_logout_and_lost_role_end_access`, `test_admin_changes_require_same_origin`, `test_admin_panel_can_be_limited_to_networks`, `test_admin_page_is_served_with_security_headers` | Bez sesji, z sesją czatu (także samego administratora), z podrobionym nickiem i zmyślonym tokenem – zawsze `401`; ten sam komunikat dla złego hasła i braku roli; limit prób; wygaśnięcie po bezczynności i po 4 h; wylogowanie i odebranie roli; CSRF; `ADMIN_ALLOWED_NETWORKS` (`TestClient(client=("10.1.2.3", …))`); nagłówki strony |
 | Użytkownicy | `test_all_users_are_listed`, `test_sso_users_are_marked`, `test_new_admin_with_key_generated_in_panel` | Wszyscy użytkownicy (także bez sesji, bez konta `system`), liczba sesji, pokoje online, oznaczenie SSO i własnego konta; klucz dla nowego administratora |
 | Blokowanie kont | `test_admin_can_block_user`, `test_blocked_status_is_revealed_only_after_correct_password`, `test_unblocked_user_can_log_in_again`, `test_blocked_session_is_rejected_even_if_it_survived`, `test_blocked_sso_user_cannot_log_in`, `test_blocked_admin_loses_panel_access`, `test_block_rejects_own_system_and_missing_accounts` (×3) | Blokada zamyka WebSocket (`4401`) i unieważnia sesje czatu i panelu, brak logowania hasłem i SSO, komunikat o blokadzie tylko po poprawnym haśle, odblokowanie, obrona w głąb dla pozostawionej sesji, zakaz blokady siebie / `system`, wpis audytu |
 | Hasło tymczasowe | `test_temporary_password_meets_password_rules`, `test_temporary_password_forces_new_password`, `test_temporary_password_expires`, `test_temporary_password_is_required_before_panel_login`, `test_temporary_password_not_for_self_or_sso` (×2) | Hasło spełnia reguły i nie ma mylących znaków, kończy sesje, logowanie wymaga nowego hasła (reguły, inne niż tymczasowe), stare hasła przestają działać, wygaśnięcie po 72 h, panel też wymaga zmiany, niedostępne dla siebie i kont SSO, hasło nie trafia do logów |
@@ -334,7 +338,7 @@ i ręcznie (zakładka **Actions** → **Testy** → **Run workflow**).
 
 Szczegóły:
 
-- `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 16 testów przeglądarkowych.
+- `REQUIRE_BROWSER_TESTS=1` – brak przeglądarki to błąd, a nie pominięcie 17 testów przeglądarkowych.
 - Artefakt `wyniki-testow-python-<wersja>` (14 dni): raporty JUnit obu kroków i ślady Playwrighta z nieudanych testów
   (do obejrzenia w https://trace.playwright.dev).
 - Artefakt `nagrania-testow-python-<wersja>` (14 dni): filmy `.webm` ze wszystkich testów przeglądarkowych, także udanych
@@ -368,6 +372,7 @@ Film pokazuje, co działo się na ekranie; sprawdzenia, których nie widać (np.
 | `test_back_to_login_hides_password_confirmation` (czat) | „Załóż konto”, potem „Mam już konto” | Pole powtórzenia ukryte, widoczne „Zaloguj” |
 | `test_registration_shows_server_password_rules` ×4 (czat) | Za krótkie, za słabe, puste, takie jak nick → komunikat pod formularzem | Treść komunikatu z serwera (`services.validate_password`), formularz nadal widoczny |
 | `test_admin_blocks_user_and_issues_temporary_password_in_browser` (czat Ali, panel) | Panel: „Zablokuj” – czat Ali od razu wraca do logowania z komunikatem; „Odblokuj”, „Hasło tymczasowe”; czat: logowanie hasłem tymczasowym, pola „Nowe hasło”, różne hasła → komunikat, zgodne → czat | Hasło tymczasowe spełnia reguły, etykiety „zablokowane” / „hasło tymczasowe” w tabeli, `window.__xss` nieustawione |
+| `test_admin_changes_archive_period_in_browser` (panel) | Pole „Archiwizuj wiadomości starsze niż (dni)”: 0 → komunikat serwera; 14 → potwierdzenie, „Przeniesiono teraz: 1” | Opis sekcji z nowym progiem i liczbą w archiwum, ustawienie zapisane w bazie |
 | `test_archived_messages_are_read_only_in_chat` (czat) | Wiadomość sprzed ponad 30 dni z etykietą „archiwum” i datą, obok bieżąca | Wiadomość z archiwum bez przycisku „Usuń”, bieżąca własna – z przyciskiem |
 
 ## Weryfikacja samych testów
@@ -443,3 +448,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-12-13 | macOS 27.2.1 | 269 passed (w tym 14 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Klucz instalacyjny: drugie uruchomienie nie unieważnia klucza działającego serwera; `test_restart_replaces_unused_startup_key` zastąpiony przez `test_restart_keeps_earlier_startup_key_valid`, 2 nowe testy |
 | 2026-12-13 | macOS 27.2.1 | 269 passed (w tym 14 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`, z nagrywaniem) | Nagrania testów przeglądarkowych (`PLAYWRIGHT_VIDEO_DIR`): 16 filmów, ok. 2 MB; klatki sprawdzone przez odtworzenie filmów |
 | 2026-12-13 | macOS 27.2.1 | 298 passed (w tym 16 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`, z nagrywaniem) | Blokowanie kont, hasło tymczasowe, lista wszystkich użytkowników, archiwum wiadomości: nowy `test_archive.py` (10), 18 nowych testów panelu, 1 test interfejsu; testy wylogowania z panelu zastąpione blokadą |
+| 2026-12-14 | macOS 27.2.1 | 312 passed (w tym 17 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Okres archiwizacji ustawiany w panelu: 13 nowych testów w `test_archive.py` (w tym przeglądarkowy), `PUT /admin/api/archive` w teście dostępu do panelu |

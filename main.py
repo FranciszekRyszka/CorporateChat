@@ -34,7 +34,7 @@ import oidc
 import services
 from database import SessionLocal, create_all, get_db
 from models import Room, User
-from schemas import (AdminSetup, Credentials, LoginCredentials, LoginSettingsIn, MemberAdd, MemberOut, MessageCreate,
+from schemas import (AdminSetup, ArchiveSettingsIn, Credentials, LoginCredentials, LoginSettingsIn, MemberAdd, MemberOut, MessageCreate,
                      MessageOut, RoomCreate, RoomOut, SsoConfigIn, UserOut)
 from security import RateLimiter, SecretBox, audit, hash_token, load_secret_key
 
@@ -355,9 +355,9 @@ ARCHIVE_INTERVAL_SECONDS = 3600
 def _archive_messages() -> int:
     with SessionLocal() as db:
         moved = services.archive_messages(db)
+        days = services.archive_after(db).days
     if moved:
-        logger.info("Zarchiwizowano %d wiadomości (starsze niż %d dni lub z usuniętych pokoi)",
-                    moved, services.ARCHIVE_AFTER.days)
+        logger.info("Zarchiwizowano %d wiadomości (starsze niż %d dni lub z usuniętych pokoi)", moved, days)
     return moved
 
 
@@ -887,6 +887,24 @@ async def admin_temporary_password(username: str, request: Request, admin: Curre
 def admin_archive(admin: CurrentUser = Depends(current_admin), db: Session = Depends(get_db)):
     """Ile wiadomości jest w archiwum – bez treści (archiwum czyta się bezpośrednio z archive.db)."""
     return services.archive_stats(db)
+
+
+def _save_archive_period(admin_id: int, days) -> tuple[int, int, dict]:
+    with SessionLocal() as db:
+        previous = services.archive_after(db).days
+        services.save_archive_after(db, admin_id, days)
+        moved = services.archive_messages(db)
+        return previous, moved, services.archive_stats(db)
+
+
+@admin_api.put("/archive")
+async def admin_save_archive_settings(body: ArchiveSettingsIn, request: Request,
+                                      admin: CurrentUser = Depends(current_admin)):
+    """Zmiana okresu archiwizacji. Krótszy okres przenosi starsze wiadomości od razu, nie po godzinie."""
+    previous, moved, stats = await run_in_threadpool(_save_archive_period, admin.id, body.after_days)
+    audit("archive_settings_changed", user=admin.username, ip=client_ip(request), previous_days=previous,
+          after_days=body.after_days, archived_now=moved)
+    return {**stats, "archived_now": moved}
 
 
 @admin_api.get("/admins")

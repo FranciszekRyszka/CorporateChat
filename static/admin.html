@@ -82,6 +82,15 @@
       <h2>Archiwum wiadomości</h2>
       <p id="archiveInfo" class="hint"></p>
       <ul id="archiveStats"></ul>
+      <form id="archiveForm" novalidate>
+        <label for="archiveDays">Archiwizuj wiadomości starsze niż (dni)</label>
+        <div class="inline">
+          <input id="archiveDays" type="number" inputmode="numeric" step="1" required>
+          <button id="saveArchive" type="submit">Zapisz</button>
+        </div>
+        <p id="archiveHint" class="hint"></p>
+      </form>
+      <p id="archiveResult" class="result" role="status"></p>
     </section>
 
     <section class="box">

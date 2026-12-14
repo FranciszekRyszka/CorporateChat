@@ -50,6 +50,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 43 | 2026-12-13, 13:57 | „Zrob commit i push” | Commit z nagraniami testów przeglądarkowych na `main`, push i sprawdzenie przebiegu w GitHub Actions |
 | 44 | 2026-12-13, 14:31 | „Po dluzszym namysle uwazam, ze admin powinien zamiast przycisku "Wyloguj" dla innych uzytkownikow, posiadac przyciski, ktore pozwola mu zablokowac konto oraz zmienic haslo uzytkownikowi…” | Panel: wszyscy użytkownicy, blokada kont, hasło tymczasowe z wymuszoną zmianą; archiwum `archive.db` (wiadomości > 30 dni, usunięte pokoje) |
 | 45 | 2026-12-13, 15:18 | „zrób commit i push” | Commit z blokadą kont, hasłem tymczasowym i archiwum wiadomości na `main`, push i sprawdzenie przebiegu w GitHub Actions |
+| 46 | 2026-12-14, 14:41 | „Chciałbym, zeby administrator systemu mial mozliwosc zmiany dlugosci czasu archiwizacja wiadomosci. Chodzi mi o to, zeby administrator mogl zmienic, ze wiadomosci archiwizowane sa np. po 2 tygodniach a nie po 30 dniach.” | Okres archiwizacji (1–3650 dni) ustawiany w panelu administratora; skrócenie archiwizuje od razu |
+| 47 | 2026-12-14, 14:48 | „Zrób commit i push” | Commit z okresem archiwizacji ustawianym w panelu na `main`, push i sprawdzenie przebiegu w GitHub Actions |
 
 ## Szczegóły
 
@@ -600,7 +602,30 @@ System: macOS.
 - Commit „Blokada kont, hasło tymczasowe i archiwum wiadomości” bezpośrednio na `main` (zmiany z promptu 44 i ten wpis),
   push na GitHub i sprawdzenie przebiegu testów w GitHub Actions.
 
+### 46. Okres archiwizacji ustawiany w panelu (2026-12-14, 14:41)
+
+System: macOS.
+
+- **Ustawienie:** w istniejącej tabeli `app_settings` (`users.db`, klucz `archive_after_days`) – bez zmian schematu;
+  `ARCHIVE_AFTER_DAYS` zostaje wartością domyślną, ustawienie z panelu ma pierwszeństwo, uszkodzona wartość → domyślna.
+- **API:** `PUT /admin/api/archive` `{after_days}` – zakres 1–3650 dni (komunikat po polsku, także dla ułamka), od razu
+  uruchamia archiwizację i zwraca `archived_now`; kontrola `Origin`, wpis `archive_settings_changed` w dzienniku audytu
+  (poprzedni i nowy okres, liczba przeniesionych). `GET` zwraca też domyślny okres i zakres.
+- **Panel:** w sekcji „Archiwum wiadomości” pole „Archiwizuj wiadomości starsze niż (dni)” z podpowiedzią (np. 14 = dwa
+  tygodnie); skrócenie wymaga potwierdzenia. Wydłużenie nie przywraca do czatu wiadomości już zarchiwizowanych.
+- **Testy:** 312 passed (17 przeglądarkowych) – 13 nowych w `test_archive.py` (w tym przeglądarkowy), nowy endpoint
+  w teście dostępu do panelu. Statyczny test A06-2 wykrył blokujące wywołania w funkcji zagnieżdżonej w handlerze `async` –
+  przeniesiona na poziom modułu.
+- Dokumentacja: README, `testing.md`, `naprawa.md`.
+
+### 47. Commit i push (2026-12-14, 14:48)
+
+System: macOS.
+
+- Commit „Okres archiwizacji ustawiany w panelu administratora” bezpośrednio na `main` (zmiany z promptu 46 i ten wpis),
+  push na GitHub i sprawdzenie przebiegu testów w GitHub Actions.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–45 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–47 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).
