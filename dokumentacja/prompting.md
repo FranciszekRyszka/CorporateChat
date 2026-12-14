@@ -56,6 +56,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 49 | 2026-12-14, 15:02 | „Zastanow sie czy byla by mozliwosc wprowadzenia kontenerow kubernetes, w celu zapewnienia uslugi gdy jeden serwer/kontener przestanie dzialac…” | Analiza w `dokumentacja/kubernetes.md`: przy kilku replikach SQLite → PostgreSQL + Redis dla stanu z pamięci; na fazę 3 jedna replika z automatycznym odtworzeniem |
 | 50 | 2026-12-14, 16:46 | „Przeczytaj obecny plik prompting.md. Chcialbym, zeby administrator widzial w panelu wszystkich uzytkownikow, nie tylko tych obecnie zalogowanych…” | Lista wszystkich kont była już od promptu 44; dodana kolumna „Status” (aktywny / zalogowany / nieaktywny) i licznik aktywnych; 313 testów |
 | 51 | 2026-12-14, 16:57 | „zrób commit i push” | Commit ze statusem aktywności użytkowników w panelu na `main` i push |
+| 52 | 2026-12-14, 17:03 | „Na ten moment jest prawie wszystko poprawnie, natomiast administrator w panelu widzi, że nie jest rzekomo zalogowany pomimo odswieżenia widoku…” | Przyczyna: sesja panelu jest osobna od sesji czatu i nie była liczona; administrator z ważną sesją panelu ma status „aktywny – panel administratora”; 313 testów |
+| 53 | 2026-12-14, 17:26 | „zrób commit i push” | Commit z aktywnym statusem administratora w panelu na `main` i push |
 
 ## Szczegóły
 
@@ -693,7 +695,32 @@ System: Windows.
 - Commit „Status aktywności użytkowników w panelu administratora” bezpośrednio na `main` (zmiany z promptu 50 i ten wpis),
   push na GitHub.
 
+### 52. Administrator w panelu widoczny jako aktywny (2026-12-14, 17:03)
+
+System: Windows.
+
+Prompt: administrator widzi w panelu, że sam jest rzekomo niezalogowany, mimo odświeżenia widoku.
+
+- **Przyczyna:** status z promptu 50 brał pod uwagę tylko sesje czatu (`auth_sessions`) i połączenia WebSocket. Sesja panelu
+  administratora jest osobna (`admin_sessions`, logowanie hasłem administratora), więc administrator bez otwartego czatu
+  wyglądał na nieaktywnego, choć właśnie używał panelu.
+- **Naprawa:** `services.list_users` zbiera ważne sesje panelu (`in_panel`, tylko dla kont administratorów);
+  `GET /admin/api/users` zwraca `in_panel`, a status `online` obejmuje także administratora z ważną sesją panelu. W kolumnie
+  „Status” pod etykietą *aktywny* widać „panel administratora” (obok pokoi czatu). Kolumna „Sesje” nadal liczy sesje czatu.
+- Wylogowanie z panelu usuwa sesję, a sesja wygasa po bezczynności (`ADMIN_SESSION_MINUTES`), więc administrator wraca
+  wtedy do statusu „nieaktywny” albo „zalogowany”.
+- **Testy:** 313 passed (17 przeglądarkowych, Edge) – `test_users_have_activity_status` sprawdza sesję panelu, wylogowanie
+  i wygaśnięcie; test przeglądarkowy blokady oczekuje „aktywny / panel administratora” i 2 aktywnych w liczniku.
+- Dokumentacja: README, `testing.md`.
+
+### 53. Commit i push (2026-12-14, 17:26)
+
+System: Windows.
+
+- Commit „Administrator z sesją panelu widoczny jako aktywny” bezpośrednio na `main` (zmiany z promptu 52 i ten wpis),
+  push na GitHub.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 i 50–51 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 i 50–53 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

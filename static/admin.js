@@ -148,11 +148,13 @@ function statusCell(u) {
   label.className = "status " + u.status;
   label.textContent = STATUS_TEXT[u.status] || u.status;
   td.appendChild(label);
-  if (u.online_rooms.length) {
-    const rooms = document.createElement("span");
-    rooms.className = "status-rooms";
-    rooms.textContent = u.online_rooms.map(r => "#" + r).join(", ");
-    td.appendChild(rooms);
+  const where = u.online_rooms.map(r => "#" + r);
+  if (u.in_panel) where.push("panel administratora");
+  if (where.length) {
+    const places = document.createElement("span");
+    places.className = "status-rooms";
+    places.textContent = where.join(", ");
+    td.appendChild(places);
   }
   return td;
 }

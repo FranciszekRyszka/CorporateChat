@@ -7,11 +7,12 @@ import re
 import subprocess
 import sys
 import time
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import select, text
 from starlette.websockets import WebSocketDisconnect
 
 import main
@@ -319,9 +320,11 @@ def test_users_have_activity_status(client):
     with client.websocket_connect("/ws/general", headers=ola) as ws:
         ws.receive_json()
         users = {u["username"]: u for u in client.get("/admin/api/users", headers=headers).json()}
-    assert users["ola"]["status"] == "online"
+    assert users["ola"]["status"] == "online" and users["ola"]["in_panel"] is False
     assert users["ala"]["status"] == "zalogowany"
     assert users["dawniej"]["status"] == "offline"
+    # Administrator przeglądający panel jest aktywny, choć nie ma otwartego czatu (sesja panelu jest osobna).
+    assert users["szef"]["status"] == "online" and users["szef"]["in_panel"] is True and users["szef"]["sessions"] == 0
     # Po zamknięciu czatu ola ma nadal ważną sesję, ale nie jest już aktywna.
     users = {u["username"]: u for u in client.get("/admin/api/users", headers=headers).json()}
     assert users["ola"]["status"] == "zalogowany"
@@ -329,6 +332,19 @@ def test_users_have_activity_status(client):
     assert client.post("/admin/api/users/ala/block", headers=headers).status_code == 204
     users = {u["username"]: u for u in client.get("/admin/api/users", headers=headers).json()}
     assert users["ala"]["status"] == "offline" and users["ala"]["blocked"] is True
+
+    # Po wylogowaniu z panelu (i wygaśnięciu sesji panelu) administrator jest nieaktywny.
+    other = admin_headers("kierownik")
+    assert client.post("/admin/api/logout", headers={**headers, "Origin": "http://testserver"}).status_code == 204
+    users = {u["username"]: u for u in client.get("/admin/api/users", headers=other).json()}
+    assert users["szef"]["status"] == "offline" and users["szef"]["in_panel"] is False
+    with SessionLocal() as db:
+        for session in db.scalars(select(AdminSession)):
+            session.expires_at = services.utcnow() - timedelta(minutes=1)
+        db.commit()
+    with SessionLocal() as db:
+        statuses = {u.username: u.in_panel for u in services.list_users(db)}
+    assert statuses["kierownik"] is False
 
 
 def test_sso_users_are_marked(client, idp):
@@ -670,9 +686,10 @@ def test_admin_blocks_user_and_issues_temporary_password_in_browser(live_server,
     # Wszystkie konta na liście, z informacją o aktywności (ala ma otwarty czat, szef tylko panel).
     assert row.locator(".status.online").text_content() == "aktywny"
     assert row.locator(".status-rooms").text_content() == "#general"
-    me = panel.locator("#usersTable tr", has_text="szef")
-    assert me.locator(".status.offline").text_content() == "nieaktywny"
-    assert "Aktywni teraz: 1" in panel.text_content("#usersSummary")
+    me = panel.locator("#usersTable tr", has_text="szef")  # administrator w panelu też jest aktywny
+    assert me.locator(".status.online").text_content() == "aktywny"
+    assert me.locator(".status-rooms").text_content() == "panel administratora"
+    assert "Aktywni teraz: 2" in panel.text_content("#usersSummary")
 
     row.get_by_role("button", name="Zablokuj").click()
     row.locator(".badge.blocked").wait_for()

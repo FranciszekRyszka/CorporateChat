@@ -822,9 +822,10 @@ def admin_me(admin: CurrentUser = Depends(current_admin)):
     return {"username": admin.username, "session_minutes": int(services.ADMIN_SESSION_IDLE.total_seconds() // 60)}
 
 
-def _activity_status(online_rooms: list[str] | None, sessions: int) -> str:
-    """"online" – połączony z czatem teraz, "zalogowany" – ma ważną sesję, ale czat jest zamknięty, "offline" – bez sesji."""
-    if online_rooms:
+def _activity_status(online_rooms: list[str] | None, sessions: int, in_panel: bool) -> str:
+    """"online" – połączony teraz z czatem albo z ważną sesją panelu administratora,
+    "zalogowany" – ma ważną sesję czatu, ale czat jest zamknięty, "offline" – bez sesji."""
+    if online_rooms or in_panel:
         return "online"
     return "zalogowany" if sessions else "offline"
 
@@ -836,7 +837,8 @@ def admin_users(admin: CurrentUser = Depends(current_admin), db: Session = Depen
     return [
         {
             "username": u.username,
-            "status": _activity_status(online.get(u.username), u.sessions),
+            "status": _activity_status(online.get(u.username), u.sessions, u.in_panel),
+            "in_panel": u.in_panel,
             "method": u.method,
             "admin": u.admin,
             "blocked": u.blocked,

@@ -477,6 +477,7 @@ class UserSummary:
     password_change_pending: bool  # administrator nadał hasło tymczasowe, użytkownik jeszcze go nie zmienił
     sessions: int  # ważne sesje czatu
     created_at: datetime
+    in_panel: bool = False  # ma ważną sesję panelu administratora (osobną od sesji czatu)
 
 
 def list_users(db: Session) -> list[UserSummary]:
@@ -485,6 +486,7 @@ def list_users(db: Session) -> list[UserSummary]:
         select(AuthSession.user_id, func.count(AuthSession.id))
         .where(AuthSession.expires_at > utcnow()).group_by(AuthSession.user_id)
     ).all())
+    in_panel = set(db.scalars(select(AdminSession.user_id).where(AdminSession.expires_at > utcnow())))
     sso_users = set(db.scalars(select(UserIdentity.user_id)))
     admins = set(db.scalars(select(Admin.user_id)))
     blocked = set(db.scalars(select(UserBlock.user_id)))
@@ -492,7 +494,8 @@ def list_users(db: Session) -> list[UserSummary]:
     users = db.scalars(select(User).where(User.username != SYSTEM_USER).order_by(func.lower(User.username)))
     return [
         UserSummary(user.username, "sso" if user.id in sso_users else "hasło", user.id in admins, user.id in blocked,
-                    user.id in temporary, sessions.get(user.id, 0), as_utc(user.created_at))
+                    user.id in temporary, sessions.get(user.id, 0), as_utc(user.created_at),
+                    user.id in in_panel and user.id in admins)
         for user in users
     ]
 

@@ -215,7 +215,7 @@ a w bazie jest tylko jego skrót. Nowy klucz można też wygenerować na serwerz
 **Co jest w panelu:**
 
 - **Użytkownicy** – wszystkie zarejestrowane konta (także niezalogowane) ze **statusem aktywności**: *aktywny* (ma teraz
-  otwarty czat – z listą pokoi), *zalogowany* (ważna sesja, czat zamknięty), *nieaktywny* (bez sesji) i licznikiem nad
+  otwarty czat – z listą pokoi – albo, w przypadku administratora, ważną sesję panelu), *zalogowany* (ważna sesja, czat zamknięty), *nieaktywny* (bez sesji) i licznikiem nad
   tabelą; do tego sposób logowania (hasło / SSO), data założenia, liczba ważnych sesji, stan konta (zablokowane, hasło tymczasowe). Akcje:
   **Zablokuj / Odblokuj** (blokada kończy wszystkie sesje i zamyka połączenia) oraz **Hasło tymczasowe** (pokazywane raz;
   użytkownik ustawia własne przy logowaniu). Własnego konta nie da się z panelu zablokować ani zresetować.
