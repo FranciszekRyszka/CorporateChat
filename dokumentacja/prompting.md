@@ -945,6 +945,8 @@ System: macOS.
   otwarcie strony w Chromium przerwał `net::ERR_NETWORK_CHANGED` – Chromium wykrył zmianę interfejsów sieciowych
   tworzonych chwilę wcześniej przez Dockera (stan maszyny potoku, nie błąd aplikacji). Poprawka: ponowienie pierwszego
   `goto` tylko przy tym błędzie (do 5 prób co 1 s). Czwarty push.
+- Czwarty przebieg (`eec7dee`): **cały potok zielony** – w tym przebiegu ponowienie nie było potrzebne; logowanie
+  przez Authelię 12/12, brak błędów w logach Caddy i Authelii, publikacja w GHCR.
 
 ## Uwagi
 
