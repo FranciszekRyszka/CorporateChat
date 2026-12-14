@@ -140,6 +140,23 @@ function actionButton(label, kind, onClick) {
   return button;
 }
 
+const STATUS_TEXT = {online: "aktywny", zalogowany: "zalogowany", offline: "nieaktywny"};
+
+function statusCell(u) {
+  const td = document.createElement("td");
+  const label = document.createElement("span");
+  label.className = "status " + u.status;
+  label.textContent = STATUS_TEXT[u.status] || u.status;
+  td.appendChild(label);
+  if (u.online_rooms.length) {
+    const rooms = document.createElement("span");
+    rooms.className = "status-rooms";
+    rooms.textContent = u.online_rooms.map(r => "#" + r).join(", ");
+    td.appendChild(rooms);
+  }
+  return td;
+}
+
 async function loadUsers() {
   const users = await api("GET", "/users");
   const rows = users.map(u => {
@@ -162,11 +179,14 @@ async function loadUsers() {
         actions.appendChild(actionButton("Hasło tymczasowe", "secondary", () => temporaryPassword(u.username)));
       }
     }
-    tr.append(name, method, cell(formatTime(u.created_at)), cell(String(u.sessions)),
-              cell(u.online_rooms.length ? u.online_rooms.map(r => "#" + r).join(", ") : "–"), actions);
+    tr.append(name, method, cell(formatTime(u.created_at)), statusCell(u), cell(String(u.sessions)), actions);
     return tr;
   });
   $("usersTable").replaceChildren(...rows);
+  const count = status => users.filter(u => u.status === status).length;
+  $("usersSummary").textContent = users.length
+    ? `Aktywni teraz: ${count("online")} · zalogowani bez otwartego czatu: ${count("zalogowany")} · wszystkich kont: ${users.length}`
+    : "";
   $("usersEmpty").classList.toggle("hidden", users.length > 0);
 }
 

@@ -64,6 +64,9 @@
       </div>
       <p class="hint">Zablokowane konto nie zaloguje się ani hasłem, ani przez SSO, a jego sesje kończą się od razu.
         Hasło tymczasowe zastępuje dotychczasowe – przy logowaniu użytkownik musi ustawić własne.</p>
+      <p class="hint">Lista obejmuje wszystkie zarejestrowane konta. <strong>Aktywny</strong> – ma teraz otwarty czat
+        (widać pokoje); <strong>zalogowany</strong> – ma ważną sesję, ale czat jest zamknięty; <strong>nieaktywny</strong> – bez sesji.</p>
+      <p id="usersSummary" class="users-summary" role="status"></p>
       <div id="tempPasswordBox" class="notice hidden" role="status">
         <p class="hint">Hasło tymczasowe dla <strong id="tempPasswordUser"></strong>. Przekaż je bezpiecznym kanałem –
           działa <span id="tempPasswordHours"></span> h i <strong>nie będzie pokazane ponownie</strong>.</p>
@@ -71,7 +74,7 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Użytkownik</th><th>Logowanie</th><th>Konto od</th><th>Sesje</th><th>Online w pokojach</th><th><span class="visually-hidden">Akcje</span></th></tr></thead>
+          <thead><tr><th>Użytkownik</th><th>Logowanie</th><th>Konto od</th><th>Status</th><th>Sesje</th><th><span class="visually-hidden">Akcje</span></th></tr></thead>
           <tbody id="usersTable"></tbody>
         </table>
       </div>

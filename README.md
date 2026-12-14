@@ -214,8 +214,9 @@ a w bazie jest tylko jego skrót. Nowy klucz można też wygenerować na serwerz
 
 **Co jest w panelu:**
 
-- **Użytkownicy** – wszystkie konta (także niezalogowane): sposób logowania (hasło / SSO), data założenia, liczba
-  ważnych sesji, pokoje, w których osoba jest teraz połączona, stan konta (zablokowane, hasło tymczasowe). Akcje:
+- **Użytkownicy** – wszystkie zarejestrowane konta (także niezalogowane) ze **statusem aktywności**: *aktywny* (ma teraz
+  otwarty czat – z listą pokoi), *zalogowany* (ważna sesja, czat zamknięty), *nieaktywny* (bez sesji) i licznikiem nad
+  tabelą; do tego sposób logowania (hasło / SSO), data założenia, liczba ważnych sesji, stan konta (zablokowane, hasło tymczasowe). Akcje:
   **Zablokuj / Odblokuj** (blokada kończy wszystkie sesje i zamyka połączenia) oraz **Hasło tymczasowe** (pokazywane raz;
   użytkownik ustawia własne przy logowaniu). Własnego konta nie da się z panelu zablokować ani zresetować.
 - **Archiwum wiadomości** – ile wiadomości jest w `archive.db` i z jakiego powodu (bez treści – tę czyta się z pliku bazy)
@@ -313,7 +314,7 @@ API panelu (`/admin/api/...`) wymaga sesji panelu (ciasteczko `admin_session`), 
 | `POST` | `/admin/api/setup` | Konto administratora, body: `{"setup_key": "...", "username": "...", "password": "..."}` |
 | `POST` | `/admin/api/login`, `/admin/api/logout` | Logowanie do panelu (hasło administratora) i wylogowanie |
 | `GET` | `/admin/api/me` | Zalogowany administrator i czas bezczynności sesji |
-| `GET` | `/admin/api/users` | Wszyscy użytkownicy ze stanem konta i liczbą sesji |
+| `GET` | `/admin/api/users` | Wszyscy użytkownicy ze stanem konta, liczbą sesji i statusem (`online` / `zalogowany` / `offline`) |
 | `POST`, `DELETE` | `/admin/api/users/{username}/block` | Zablokowanie (koniec wszystkich sesji) / odblokowanie konta |
 | `POST` | `/admin/api/users/{username}/temporary-password` | Hasło tymczasowe: `{"temporary_password": "...", "valid_hours": 72}`, pokazywane raz |
 | `GET` | `/admin/api/archive` | Liczba wiadomości w archiwum według powodu (bez treści) i okres archiwizacji |

@@ -54,6 +54,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 47 | 2026-12-14, 14:48 | „Zrób commit i push” | Commit z okresem archiwizacji ustawianym w panelu na `main`, push i sprawdzenie przebiegu w GitHub Actions |
 | 48 | 2026-12-14, 14:55 | „Zobacz plik zalozenia.md w folderze dokumentacja. Chcialbym, zebys zaplanowal robote z etapem 3, tj. z utworzeniem bezpiecznego pliku Dockerfile (m.in. zasada rootless, multi-stage build czy okrojony obraz bazowy)…” | Plan fazy 3 w `dokumentacja/implementacja.md`: Dockerfile (distroless, rootless, multi-stage), potok skan → build → skan obrazu → publikacja, decyzje do podjęcia |
 | 49 | 2026-12-14, 15:02 | „Zastanow sie czy byla by mozliwosc wprowadzenia kontenerow kubernetes, w celu zapewnienia uslugi gdy jeden serwer/kontener przestanie dzialac…” | Analiza w `dokumentacja/kubernetes.md`: przy kilku replikach SQLite → PostgreSQL + Redis dla stanu z pamięci; na fazę 3 jedna replika z automatycznym odtworzeniem |
+| 50 | 2026-12-14, 16:46 | „Przeczytaj obecny plik prompting.md. Chcialbym, zeby administrator widzial w panelu wszystkich uzytkownikow, nie tylko tych obecnie zalogowanych…” | Lista wszystkich kont była już od promptu 44; dodana kolumna „Status” (aktywny / zalogowany / nieaktywny) i licznik aktywnych; 313 testów |
+| 51 | 2026-12-14, 16:57 | „zrób commit i push” | Commit ze statusem aktywności użytkowników w panelu na `main` i push |
 
 ## Szczegóły
 
@@ -667,7 +669,31 @@ wymaga zmiany bazy; przemyślenia w `kubernetes.md`.
 - Elementy Kubernetesa: PodDisruptionBudget, sondy, `securityContext` (restricted), NetworkPolicy, Ingress z WebSocket,
   sekrety z menedżera chmury, skan manifestów i weryfikacja podpisu obrazu.
 
+### 50. Status aktywności użytkowników w panelu (2026-12-14, 16:46)
+
+System: Windows.
+
+Prompt: panel ma pokazywać wszystkich zarejestrowanych użytkowników, a nie tylko zalogowanych, z informacją, kto jest teraz aktywny.
+
+- **Stan wyjściowy:** od promptu 44 (`GET /admin/api/users`, `services.list_users`) panel pokazuje już wszystkie konta
+  poza technicznym `system` – brakowało czytelnej informacji o aktywności (była tylko liczba sesji i kolumna pokoi online).
+- **API:** pole `status` w `GET /admin/api/users`: `online` – osoba ma teraz otwarty czat (połączenie WebSocket),
+  `zalogowany` – ważna sesja, ale czat zamknięty, `offline` – bez sesji (także konto zablokowane, bo blokada kończy sesje).
+- **Panel:** kolumna „Status” zamiast „Online w pokojach” (kropka i etykieta *aktywny* / *zalogowany* / *nieaktywny*,
+  pod spodem pokoje aktywnej osoby), objaśnienie statusów i licznik „Aktywni teraz · zalogowani bez otwartego czatu ·
+  wszystkich kont” nad tabelą. Dane tylko przez `textContent` (bez ryzyka XSS).
+- **Testy:** 313 passed (17 przeglądarkowych, Edge) – nowy `test_users_have_activity_status` (trzy stany, zamknięcie czatu,
+  blokada), test przeglądarkowy blokady sprawdza status, pokój i licznik; wygląd sprawdzony zrzutem ekranu.
+- Dokumentacja: README, `testing.md`.
+
+### 51. Commit i push (2026-12-14, 16:57)
+
+System: Windows.
+
+- Commit „Status aktywności użytkowników w panelu administratora” bezpośrednio na `main` (zmiany z promptu 50 i ten wpis),
+  push na GitHub.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31 i 50–51 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

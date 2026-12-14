@@ -308,6 +308,29 @@ def test_all_users_are_listed(client):
     assert users["szef"]["admin"] is True and users["szef"]["is_me"] is True and users["ala"]["is_me"] is False
 
 
+def test_users_have_activity_status(client):
+    """Wszyscy zarejestrowani są na liście; aktywni (otwarty czat) odróżnieni od zalogowanych bez czatu i nieaktywnych."""
+    as_user("ala")
+    ola = as_user("ola")
+    with SessionLocal() as db:
+        db.add(User(username="dawniej", password_hash=hash_password(TEST_PASSWORD)))
+        db.commit()
+    headers = admin_headers()
+    with client.websocket_connect("/ws/general", headers=ola) as ws:
+        ws.receive_json()
+        users = {u["username"]: u for u in client.get("/admin/api/users", headers=headers).json()}
+    assert users["ola"]["status"] == "online"
+    assert users["ala"]["status"] == "zalogowany"
+    assert users["dawniej"]["status"] == "offline"
+    # Po zamknięciu czatu ola ma nadal ważną sesję, ale nie jest już aktywna.
+    users = {u["username"]: u for u in client.get("/admin/api/users", headers=headers).json()}
+    assert users["ola"]["status"] == "zalogowany"
+    # Zablokowanie kończy sesje – konto zostaje na liście jako nieaktywne.
+    assert client.post("/admin/api/users/ala/block", headers=headers).status_code == 204
+    users = {u["username"]: u for u in client.get("/admin/api/users", headers=headers).json()}
+    assert users["ala"]["status"] == "offline" and users["ala"]["blocked"] is True
+
+
 def test_sso_users_are_marked(client, idp):
     sso_login(client)
     users = {u["username"]: u for u in client.get("/admin/api/users", headers=admin_headers()).json()}
@@ -644,6 +667,12 @@ def test_admin_blocks_user_and_issues_temporary_password_in_browser(live_server,
     panel.click("#adminLogin button[type=submit]")
     panel.wait_for_selector("#panel:not(.hidden)")
     row = panel.locator("#usersTable tr", has_text="ala")
+    # Wszystkie konta na liście, z informacją o aktywności (ala ma otwarty czat, szef tylko panel).
+    assert row.locator(".status.online").text_content() == "aktywny"
+    assert row.locator(".status-rooms").text_content() == "#general"
+    me = panel.locator("#usersTable tr", has_text="szef")
+    assert me.locator(".status.offline").text_content() == "nieaktywny"
+    assert "Aktywni teraz: 1" in panel.text_content("#usersSummary")
 
     row.get_by_role("button", name="Zablokuj").click()
     row.locator(".badge.blocked").wait_for()

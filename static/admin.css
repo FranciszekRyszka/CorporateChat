@@ -68,3 +68,14 @@ td.actions button + button { margin-left: 0.35rem; }
 
 .box form .inline { display: flex; gap: 0.5rem; align-items: center; }
 #archiveDays { width: 7rem; font-family: var(--mono); }
+
+/* Użytkownicy: aktywność */
+.users-summary { font-size: 0.85rem; font-weight: 600; margin: 0.25rem 0 0.75rem; }
+.status { white-space: nowrap; font-size: 0.85rem; }
+.status::before { content: ""; display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%;
+                  margin-right: 0.4rem; vertical-align: 0.05rem; border: 1px solid var(--aluminium-brzeg); }
+.status.online { font-weight: 700; color: var(--lamperia); }
+.status.online::before { background: var(--lamperia); border-color: var(--lamperia); }
+.status.zalogowany::before { background: var(--aluminium); }
+.status.offline { color: var(--szary); }
+.status-rooms { display: block; font-size: 0.78rem; color: var(--szary); margin-top: 0.1rem; }
