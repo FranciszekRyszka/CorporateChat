@@ -930,6 +930,10 @@ System: macOS.
 - Commit „Docker Compose: przykład podstawowy i z Authelią (OIDC)” bezpośrednio na `main` (zmiany z promptu 64,
   wynik trzeciego przebiegu z promptu 63 i ten wpis), push i sprawdzenie potoku `CI/CD` – pierwsze uruchomienie
   zadania „Docker Compose” (lokalnie nie było Dockera).
+- Pierwszy przebieg (`aa2bd55`): testy, skan kodu i obraz – OK; `docker-compose.yml` – OK (stan `healthy`, test dymny
+  9/9). Authelia nie wystartowała: `access_control.default_policy: 'deny'` jest niedozwolone bez reguł (tylko
+  `one_factor`/`two_factor`); pozostała konfiguracja (szablony, sekrety, OIDC) przeszła walidację. Poprawka:
+  `two_factor` (surowsza; logowanie do czatu określa polityka klienta), test w `test_compose.py`. Drugi push.
 
 ## Uwagi
 

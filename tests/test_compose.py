@@ -212,6 +212,9 @@ def test_authelia_config_matches_app(generated):
     assert oidc_config["jwks"][0]["algorithm"] == "RS256"
 
     assert config["authentication_backend"]["password_reset"]["disable"] is True
+    # Bez reguł access_control Authelia przyjmuje tylko te dwie wartości (inaczej nie wystartuje).
+    assert not config["access_control"].get("rules")
+    assert config["access_control"]["default_policy"] in ("one_factor", "two_factor")
     assert config["server"]["disable_healthcheck"] is True  # read_only: obraz nie może zapisać /app/.healthcheck.env
     assert config["storage"]["local"]["path"].startswith("/data/")
     assert config["notifier"]["filesystem"]["filename"].startswith("/data/")

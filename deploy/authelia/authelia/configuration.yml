@@ -28,8 +28,10 @@ authentication_backend:
     path: '/secrets/users_database.yml'
 
 # Authelia nie chroni tu żadnych adresów przez reverse proxy (forward auth) – służy wyłącznie jako dostawca OIDC.
+# Bez reguł Authelia przyjmuje tylko 'one_factor' albo 'two_factor' ('deny' zatrzymuje start); wybrana jest
+# surowsza. Logowanie do czatu określa authorization_policy klienta niżej.
 access_control:
-  default_policy: 'deny'
+  default_policy: 'two_factor'
 
 session:
   cookies:
