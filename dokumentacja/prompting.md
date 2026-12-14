@@ -886,6 +886,10 @@ System: macOS.
   od razu). Lokalnie reguła nie zadziałała, bo Semgrep skanuje tylko pliki śledzone przez git, a `dependabot.yml` był
   jeszcze nowy. Poprawka: `cooldown: default-days: 7` dla wszystkich ekosystemów, wzmianka w README; Semgrep lokalnie –
   stara wersja pliku: błąd, nowa: 0 znalezisk. Drugi commit i push, ponowne sprawdzenie potoku.
+- Drugi przebieg (`53ac551`): skan kodu OK, **obraz zbudowany**, Trivy image bez podatności HIGH/CRITICAL, kontener
+  zdrowy, kontrole: UID 65532, brak roota, brak `/bin/sh` i `pip`, kod tylko do odczytu – OK. Zatrzymała go błędna
+  kontrola „brak baz, klucza i testów w `/app`”: `any(Path.glob(...) for ...)` sprawdzało generatory (zawsze prawdziwe),
+  a nie znalezione pliki. Poprawka: `any(any(glob) ...)`; komunikat `docker exec /bin/sh` wyciszony. Trzeci push.
 
 ## Uwagi
 

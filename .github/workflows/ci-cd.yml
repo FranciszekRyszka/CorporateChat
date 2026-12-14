@@ -165,10 +165,10 @@ jobs:
           inside() { docker exec corporatechat python3 -c "$1"; }
           check "użytkownik 65532, nie root" '[ "$(docker inspect --format "{{.Config.User}}" corporatechat)" = 65532:65532 ]'
           check "proces bez uprawnień roota" 'inside "import os,sys; sys.exit(os.getuid() == 0)"'
-          check "brak powłoki /bin/sh" '! docker exec corporatechat /bin/sh -c true 2>/dev/null'
+          check "brak powłoki /bin/sh" '! docker exec corporatechat /bin/sh -c true >/dev/null 2>&1'
           check "brak pip w obrazie" 'inside "import importlib.util,sys; sys.exit(importlib.util.find_spec(\"pip\") is not None)"'
           check "kod tylko do odczytu" '! inside "open(\"/app/zapis\", \"w\")" 2>/dev/null'
-          check "brak baz, klucza i testów w /app" 'inside "import pathlib,sys; sys.exit(any(pathlib.Path(\"/app\").glob(p) for p in (\"*.db\", \".secret_key\", \"tests\", \".env\")))"'
+          check "brak baz, klucza i testów w /app" 'inside "import pathlib,sys; sys.exit(any(any(pathlib.Path(\"/app\").glob(p)) for p in (\"*.db\", \".secret_key\", \"tests\", \".env\")))"'
           check "bazy i klucz w /data, tylko dla właściciela (0600)" 'inside "import os,sys,stat; f=[\"users.db\",\"messages.db\",\"archive.db\"]; sys.exit(not all(stat.S_IMODE(os.stat(\"/data/\"+n).st_mode)==0o600 for n in f))"'
           check "brak capabilities procesu" 'inside "import sys; caps=[l for l in open(\"/proc/1/status\") if l.startswith(\"CapEff\")][0].split()[1]; sys.exit(int(caps, 16) != 0)"'
 
