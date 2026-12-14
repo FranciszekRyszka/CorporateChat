@@ -342,7 +342,8 @@ Potok `.github/workflows/ci-cd.yml` (**CI/CD**) przy każdym pushu do `main` i p
    (tagi `sha-<commit>` i `main`), podpisany cosign (bez kluczy, tożsamość OIDC potoku) z dołączonym SBOM (CycloneDX).
 
 Co poniedziałek potok skanuje też opublikowany obraz (nowe CVE w niezmienionym obrazie). Dependabot co tydzień proponuje
-aktualizacje akcji, obrazów bazowych i zależności. Opis: `dokumentacja/testing.md`, sekcja „Ciągła integracja”.
+aktualizacje akcji, obrazów bazowych i zależności – najwcześniej 7 dni po publikacji wersji (`cooldown`, ochrona przed
+złośliwym wydaniem, które zwykle zostaje wycofane w ciągu kilku dni). Opis: `dokumentacja/testing.md`, sekcja „Ciągła integracja”.
 
 ## API
 

@@ -881,6 +881,11 @@ System: macOS.
 
 - Commit „Etap 3: bezpieczny obraz Dockera i potok CI/CD” bezpośrednio na `main` (zmiany z promptu 62 i ten wpis),
   push i sprawdzenie pierwszego przebiegu potoku `CI/CD` (budowanie obrazu po raz pierwszy – lokalnie nie było Dockera).
+- Pierwszy przebieg (`664425d`): testy 3.12/3.13/3.15 i `pip-audit` – OK; **Semgrep zatrzymał potok** regułą
+  `dependabot-missing-cooldown` (brak okresu karencji – świeżo opublikowana, złośliwa wersja mogłaby trafić do PR
+  od razu). Lokalnie reguła nie zadziałała, bo Semgrep skanuje tylko pliki śledzone przez git, a `dependabot.yml` był
+  jeszcze nowy. Poprawka: `cooldown: default-days: 7` dla wszystkich ekosystemów, wzmianka w README; Semgrep lokalnie –
+  stara wersja pliku: błąd, nowa: 0 znalezisk. Drugi commit i push, ponowne sprawdzenie potoku.
 
 ## Uwagi
 
