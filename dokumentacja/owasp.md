@@ -312,6 +312,14 @@ OIDC w bazie zaszyfrowany (A04). Test połączenia z dostawcą wysyła żądanie
 (ryzyko SSRF, CWE-918) – ograniczone do `https://` (lub localhost), metody GET pod `.well-known`, bez przekierowań,
 z limitem czasu i bez zwracania surowej odpowiedzi. Testy: `tests/test_admin.py`.
 
+**Blind SSRF przez adres dostawcy (2026-12-18):** walidacja `_require_https` przepuszczała każdy adres `https://` i nie
+sprawdzała, na jaki adres IP rozwiązuje się nazwa – administrator panelu (lub przejęta sesja panelu) mógł kierować serwer
+do sieci wewnętrznej, usług na localhost i metadanych chmury (`169.254.169.254`), także przez logowanie SSO, w którym
+Authlib pobiera konfigurację, token i JWKS spod adresów z odpowiedzi dostawcy. Naprawa w `oidc.py`: dla dostawcy z panelu
+wszystkie żądania (test połączenia i Authlib) idą przez `GuardedTransport` – nazwa rozwiązywana przy połączeniu, każdy
+adres musi być publiczny (`is_global`, także adres IPv4 ukryty w IPv6) albo w `OIDC_ALLOWED_NETWORKS`, połączenie do
+sprawdzonego IP (DNS rebinding), bez proxy ze zmiennych środowiskowych. Testy: `tests/test_admin.py` (sekcja SSRF).
+
 Wyniki negatywne z sekcji A05 (SQL Injection, XSS, path traversal) pozostają aktualne: SQL wyłącznie przez SQLAlchemy z parametrami,
 frontend wstawia dane tylko jako tekst (`textContent`, `createTextNode`, `replaceChildren`), pliki statyczne serwuje `StaticFiles`.
 Dodatkowo ciasteczko `HttpOnly` i ścisłe CSP ograniczają skutki ewentualnego przyszłego XSS.

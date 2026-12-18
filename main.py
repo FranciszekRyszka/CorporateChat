@@ -985,8 +985,10 @@ def invalid_sso_config(exc: oidc.OidcConfigError) -> services.ValidationError:
 def _settings_from_form(body: SsoConfigIn, current_secret: str | None) -> oidc.OidcSettings:
     secret = None if body.clear_secret else (body.client_secret or current_secret)
     try:
-        return oidc.build_settings(body.issuer, body.client_id, secret, body.provider_name, body.scopes,
-                                   body.username_claim, body.redirect_uri)
+        settings = oidc.build_settings(body.issuer, body.client_id, secret, body.provider_name, body.scopes,
+                                       body.username_claim, body.redirect_uri)
+        oidc.check_literal_host(settings.issuer)  # adres IP / localhost od razu; nazwy domenowe – przy połączeniu
+        return settings
     except oidc.OidcConfigError as exc:
         raise invalid_sso_config(exc) from None
 

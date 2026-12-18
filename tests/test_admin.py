@@ -1,15 +1,18 @@
 """Panel administratora: klucz instalacyjny, konto i sesja administratora, zalogowani użytkownicy, konfiguracja SSO."""
+import asyncio
 import ipaddress
 import json
 import logging
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
 from datetime import timedelta
 from pathlib import Path
 
+import httpcore2
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
@@ -587,6 +590,102 @@ def test_panel_connection_test_reports_problems(client, idp, panel_sso):
     assert unreachable.status_code == 422 and "Brak połączenia" in unreachable.json()["detail"]
     mismatch = client.post("/admin/api/sso/test", json=idp_form(idp, issuer=idp.issuer + "/"), headers=headers)
     assert mismatch.status_code == 422 and "issuer" in mismatch.json()["detail"]
+
+
+# --- Ochrona przed SSRF: adres dostawcy z panelu ----------------------------------------------------
+
+@pytest.mark.parametrize("address", [
+    "127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.10", "169.254.169.254", "100.64.0.1", "0.0.0.0",
+    "224.0.0.1", "::1", "fe80::1", "fd00::5", "::ffff:127.0.0.1", "::ffff:169.254.169.254",
+    "64:ff9b::a9fe:a9fe", "2002:7f00:1::1",
+])
+def test_non_public_addresses_are_blocked(monkeypatch, address):
+    """Loopback, sieci prywatne, link-local (metadane chmury), CGNAT, multicast – także ukryte w adresach IPv6."""
+    monkeypatch.setattr(oidc, "ALLOWED_NETWORKS", [])
+    assert not oidc.address_allowed(ipaddress.ip_address(address))
+
+
+@pytest.mark.parametrize("address", ["8.8.8.8", "2606:4700:4700::1111", "::ffff:8.8.8.8"])
+def test_public_addresses_are_allowed(monkeypatch, address):
+    monkeypatch.setattr(oidc, "ALLOWED_NETWORKS", [])
+    assert oidc.address_allowed(ipaddress.ip_address(address))
+
+
+def test_operator_can_allow_internal_network(monkeypatch):
+    """Firmowy Keycloak w sieci wewnętrznej: operator dopuszcza jego sieć – i tylko ją."""
+    monkeypatch.setattr(oidc, "ALLOWED_NETWORKS", oidc.parse_networks("10.20.0.0/16, 192.168.5.10"))
+    assert oidc.address_allowed(ipaddress.ip_address("10.20.3.4"))
+    assert oidc.address_allowed(ipaddress.ip_address("192.168.5.10"))
+    for other in ("10.21.0.1", "192.168.5.11", "169.254.169.254", "127.0.0.1"):
+        assert not oidc.address_allowed(ipaddress.ip_address(other))
+    with pytest.raises(RuntimeError, match="OIDC_ALLOWED_NETWORKS"):
+        oidc.parse_networks("10.0.0.0/33")
+
+
+@pytest.mark.parametrize("issuer", ["https://169.254.169.254/latest", "https://10.0.0.5", "https://[::1]:8443",
+                                    "https://[::ffff:7f00:1]", "http://localhost:8080", "https://intranet.localhost"])
+def test_panel_rejects_internal_issuer_address(client, panel_sso, monkeypatch, issuer):
+    """Adres IP albo localhost wpisany wprost – odmowa już przy zapisie i teście połączenia."""
+    monkeypatch.setattr(oidc, "ALLOWED_NETWORKS", [])
+    headers = admin_headers()
+    form = {"enabled": True, "issuer": issuer, "client_id": CLIENT_ID}
+    for method, path in (("PUT", "/admin/api/sso"), ("POST", "/admin/api/sso/test")):
+        res = client.request(method, path, json=form, headers=headers)
+        assert res.status_code == 422 and "sieci niepublicznej" in res.json()["detail"], (method, res.text)
+    assert not main.sso.enabled
+
+
+def test_panel_provider_domain_resolving_to_internal_address_is_blocked(client, idp, panel_sso, monkeypatch):
+    """Nazwa domenowa rozwiązywana na adres wewnętrzny (np. przez DNS atakującego): kontrola przy połączeniu,
+    zanim cokolwiek zostanie wysłane – aplikacja nie łączy się z usługą wewnętrzną."""
+    monkeypatch.setattr(oidc, "ALLOWED_NETWORKS", [])
+
+    async def resolve_to_internal(host, port, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
+
+    monkeypatch.setattr(oidc.anyio, "getaddrinfo", resolve_to_internal)
+    form = idp_form(idp, issuer="https://sso.firma-zewnetrzna.pl")
+    res = client.post("/admin/api/sso/test", json=form, headers=admin_headers())
+    assert res.status_code == 422 and "sieci niepublicznej (127.0.0.1)" in res.json()["detail"]
+
+
+def test_saved_panel_provider_cannot_reach_internal_network(client, idp, panel_sso, monkeypatch):
+    """Także logowanie (konfiguracja, token, JWKS przez Authlib) idzie przez kontrolę adresów: dostawca zapisany,
+    gdy sieć była dopuszczona, przestaje działać po jej wycofaniu, a do usługi nie trafia żadne żądanie."""
+    headers = admin_headers()
+    assert client.put("/admin/api/sso", json=idp_form(idp), headers=headers).status_code == 200
+    monkeypatch.setattr(oidc, "ALLOWED_NETWORKS", [])
+    idp.reset()
+    res = client.get("/auth/sso/login", follow_redirects=False)
+    assert res.status_code == 303 and res.headers["location"] == "/?sso=error"
+    assert idp.discovery_requests == 0
+
+
+def test_env_provider_is_not_limited(client, idp, monkeypatch):
+    """Dostawcę ze zmiennych OIDC_* ustawia operator serwera – jego sieć nie wymaga OIDC_ALLOWED_NETWORKS."""
+    monkeypatch.setattr(oidc, "ALLOWED_NETWORKS", [])
+    assert main.sso.source == "env"
+    assert main.sso.client.client_cls is not oidc.GuardedOAuth2Client
+    assert client.get("/auth/sso/login", follow_redirects=False).status_code == 302
+
+
+def test_connection_goes_to_checked_address(monkeypatch):
+    """DNS rebinding: połączenie idzie do adresu IP, który przeszedł kontrolę, a nie do nazwy rozwiązywanej ponownie."""
+    monkeypatch.setattr(oidc, "ALLOWED_NETWORKS", [])
+    connected = []
+
+    async def resolve(host, port, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", port))]
+
+    async def fake_connect(self, host, port, **kwargs):
+        connected.append((host, port))
+        return "strumień"
+
+    monkeypatch.setattr(oidc.anyio, "getaddrinfo", resolve)
+    monkeypatch.setattr(httpcore2.AnyIOBackend, "connect_tcp", fake_connect)
+    backend = oidc._GuardedNetworkBackend()
+    assert asyncio.run(backend.connect_tcp("sso.firma.pl", 443)) == "strumień"
+    assert connected == [("93.184.215.14", 443)]
 
 
 def test_password_login_can_be_switched_off_in_panel(client, idp, panel_sso):

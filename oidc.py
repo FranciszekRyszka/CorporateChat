@@ -7,12 +7,17 @@ w podpisanym ciasteczku (SessionMiddleware) i weryfikuje `id_token`: podpis kluc
 
 Konfiguracja: zmienne środowiskowe (pierwszeństwo) albo panel administratora – opis w README.
 """
+import ipaddress
 import os
-from collections.abc import Mapping
+import socket
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+import anyio
+import httpcore2
 import httpx2
+from authlib.integrations.httpx_client import AsyncOAuth2Client
 from authlib.integrations.starlette_client import OAuth, StarletteOAuth2App
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -22,6 +27,138 @@ DEFAULT_USERNAME_CLAIM = "preferred_username"
 
 class OidcConfigError(ValueError):
     """Niepoprawna konfiguracja dostawcy (komunikat do pokazania administratorowi)."""
+
+
+class BlockedAddressError(OidcConfigError):
+    """Adres dostawcy z panelu prowadzi do sieci niepublicznej, a operator nie dopuścił jej w OIDC_ALLOWED_NETWORKS."""
+
+
+# --- Ochrona przed SSRF ---------------------------------------------------------------------------
+# Adres dostawcy wpisany w panelu administratora wskazuje, dokąd serwer wyśle żądania (konfiguracja, tokeny, JWKS).
+# Bez ograniczeń konto administratora – albo przejęta sesja panelu – mogłoby kierować serwer do usług wewnętrznych:
+# localhost, sieci prywatnych, adresu metadanych chmury 169.254.169.254. Dlatego dla dostawcy z panelu nazwa jest
+# rozwiązywana przy każdym połączeniu, wszystkie zwrócone adresy muszą być publiczne (albo w sieciach dopuszczonych
+# przez operatora), a połączenie idzie do sprawdzonego adresu IP – druga odpowiedź DNS (DNS rebinding) nic nie zmienia.
+# Certyfikat TLS jest nadal sprawdzany względem nazwy z adresu (SNI), nie adresu IP.
+# Dostawca ze zmiennych środowiskowych OIDC_* nie jest ograniczany: ustawia go operator, który ma dostęp do serwera.
+
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def parse_networks(value: str | None) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    """`10.20.0.0/16, 192.168.5.10` – sieci, w których może działać dostawca z panelu (np. firmowy Keycloak)."""
+    try:
+        return [ipaddress.ip_network(part.strip(), strict=False) for part in (value or "").split(",") if part.strip()]
+    except ValueError as exc:
+        raise RuntimeError(f"Błędna wartość OIDC_ALLOWED_NETWORKS: {exc}") from None
+
+
+ALLOWED_NETWORKS = parse_networks(os.environ.get("OIDC_ALLOWED_NETWORKS"))
+
+
+def _embedded_ipv4(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
+    """Adres IPv4 ukryty w IPv6 (::ffff:a.b.c.d, 6to4, NAT64) – tam faktycznie trafi połączenie."""
+    if ip.version != 6:
+        return None
+    if ip.ipv4_mapped or ip.sixtofour:
+        return ip.ipv4_mapped or ip.sixtofour
+    if ip in _NAT64:
+        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return None
+
+
+def address_allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Publiczny adres unicast albo adres z sieci dopuszczonej przez operatora (OIDC_ALLOWED_NETWORKS).
+
+    `is_global` odrzuca m.in. loopback, sieci prywatne (RFC 1918, fc00::/7), link-local (169.254.0.0/16 – w tym
+    metadane chmury – i fe80::/10), 100.64.0.0/10, 0.0.0.0 i zakresy zarezerwowane.
+    """
+    if any(ip in net for net in ALLOWED_NETWORKS):
+        return True
+    target = _embedded_ipv4(ip) or ip
+    if target is not ip and any(target in net for net in ALLOWED_NETWORKS):
+        return True
+    return target.is_global and not target.is_multicast
+
+
+def _check_addresses(host: str, addresses: Iterable[str]) -> list[str]:
+    addresses = list(dict.fromkeys(addresses))
+    if not addresses:
+        raise BlockedAddressError(f"Nie udało się ustalić adresu {host}")
+    blocked = [a for a in addresses if not address_allowed(ipaddress.ip_address(a.split("%")[0]))]
+    if blocked:
+        raise BlockedAddressError(
+            f"Adres dostawcy {host} prowadzi do sieci niepublicznej ({', '.join(blocked)}) – dostawca z panelu musi "
+            "mieć adres publiczny albo być w sieci dopuszczonej przez operatora serwera (OIDC_ALLOWED_NETWORKS)"
+        )
+    return addresses
+
+
+def check_literal_host(url: str) -> None:
+    """Szybka kontrola przy zapisie w panelu: adres IP albo `localhost` wpisany wprost. Nazwy domenowe sprawdza
+    dopiero połączenie (ich adres może się zmienić, więc kontrola przy zapisie i tak by nie wystarczyła)."""
+    host = (urlsplit(url).hostname or "").rstrip(".").lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        _check_addresses(host, ["127.0.0.1", "::1"])
+        return
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return
+    _check_addresses(host, [host])
+
+
+class _GuardedNetworkBackend(httpcore2.AsyncNetworkBackend):
+    """Rozwiązuje nazwę, odrzuca adresy niepubliczne i łączy się z adresem IP, który przeszedł kontrolę."""
+
+    def __init__(self) -> None:
+        self._backend = httpcore2.AnyIOBackend()
+
+    async def connect_tcp(self, host: str, port: int, timeout: float | None = None,
+                          local_address: str | None = None, socket_options=None) -> httpcore2.AsyncNetworkStream:
+        try:
+            with anyio.fail_after(timeout):
+                infos = await anyio.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except (OSError, TimeoutError) as exc:
+            raise httpcore2.ConnectError(f"Nie udało się rozwiązać nazwy {host}: {exc}") from None
+        addresses = _check_addresses(host, [str(info[4][0]) for info in infos])
+        error: Exception | None = None
+        for address in addresses:
+            try:
+                return await self._backend.connect_tcp(address, port, timeout=timeout, local_address=local_address,
+                                                       socket_options=socket_options)
+            except httpcore2.ConnectError as exc:
+                error = exc
+        raise error
+
+    async def connect_unix_socket(self, path: str, timeout: float | None = None, socket_options=None):
+        raise httpcore2.ConnectError("Połączenia przez gniazdo uniksowe są wyłączone")
+
+    async def sleep(self, seconds: float) -> None:
+        await self._backend.sleep(seconds)
+
+
+class GuardedTransport(httpx2.AsyncHTTPTransport):
+    """Transport httpx2 z kontrolą adresów. Certyfikaty jak w zwykłym kliencie (także SSL_CERT_FILE)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._pool = httpcore2.AsyncConnectionPool(ssl_context=httpx2.create_ssl_context(),
+                                                   network_backend=_GuardedNetworkBackend())
+
+
+def guarded_client_options() -> dict:
+    """Opcje klienta httpx2 dla dostawcy z panelu. trust_env=False: bez proxy ze zmiennych HTTP(S)_PROXY,
+    bo przez proxy połączenie szłoby z pominięciem kontroli adresu."""
+    return {"transport": GuardedTransport(), "trust_env": False}
+
+
+class GuardedOAuth2Client(AsyncOAuth2Client):
+    """Klient Authlib dla dostawcy z panelu – wszystkie jego żądania (konfiguracja, token, JWKS) przez GuardedTransport.
+    Authlib tworzy nowego klienta przy każdym żądaniu, więc każdy dostaje własny transport."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **{**kwargs, **guarded_client_options()})
 
 
 @dataclass(frozen=True)
@@ -100,17 +237,21 @@ def settings_from_env(env: Mapping[str, str] = os.environ) -> OidcSettings | Non
         raise RuntimeError(f"Błędna konfiguracja SSO w zmiennych środowiskowych: {exc}") from None
 
 
-def create_client(settings: OidcSettings) -> StarletteOAuth2App:
+def create_client(settings: OidcSettings, guarded: bool = True) -> StarletteOAuth2App:
+    """Klient Authlib. `guarded`: żądania tylko do adresów publicznych (dostawca z panelu, ochrona przed SSRF)."""
     client_kwargs = {"scope": settings.scopes, "code_challenge_method": "S256"}
     if settings.client_secret is None:
         client_kwargs["token_endpoint_auth_method"] = "none"  # klient publiczny – zabezpiecza go samo PKCE
-    return OAuth().register(
+    client = OAuth().register(
         name="sso",
         server_metadata_url=settings.metadata_url,
         client_id=settings.client_id,
         client_secret=settings.client_secret,
         client_kwargs=client_kwargs,
     )
+    if guarded:
+        client.client_cls = GuardedOAuth2Client
+    return client
 
 
 def id_token_rules(settings: OidcSettings, issuer: str) -> dict:
@@ -143,7 +284,7 @@ class SsoProvider:
 
     def _apply(self, settings: OidcSettings | None, source: str | None) -> None:
         self.settings = settings
-        self.client = create_client(settings) if settings else None
+        self.client = create_client(settings, guarded=source != "env") if settings else None
         self.source = source if settings else None
 
     @property
@@ -164,11 +305,11 @@ async def check_provider(settings: OidcSettings, timeout: float = 5.0) -> dict:
     """Sprawdza, czy dostawca odpowiada i ma konfigurację zgodną z wymaganiami aplikacji.
 
     Adres podaje administrator, a żądanie wysyła serwer (SSRF), dlatego: tylko adres po walidacji
-    (https albo localhost), tylko GET pod `.well-known`, bez przekierowań, z limitem czasu, a w odpowiedzi
-    tylko wybrane pola – nigdy surowa treść.
+    (https albo localhost), tylko publiczne adresy IP (GuardedTransport), tylko GET pod `.well-known`,
+    bez przekierowań, z limitem czasu, a w odpowiedzi tylko wybrane pola – nigdy surowa treść.
     """
     try:
-        async with httpx2.AsyncClient(timeout=timeout, follow_redirects=False) as http:
+        async with httpx2.AsyncClient(timeout=timeout, follow_redirects=False, **guarded_client_options()) as http:
             response = await http.get(settings.metadata_url, headers={"Accept": "application/json"})
     except httpx2.HTTPError as exc:
         raise OidcConfigError(f"Brak połączenia z dostawcą ({type(exc).__name__})") from None

@@ -46,10 +46,12 @@ class FakeIdP:
         self.user = {"sub": "id-jan-123", "preferred_username": "jan.kowalski", **user}
         self.tamper = {}
         self.codes.clear()
+        self.discovery_requests = 0  # testy SSRF: czy aplikacja w ogóle się tu połączyła
 
     # --- endpointy ---
 
     async def discovery(self, request: Request):
+        self.discovery_requests += 1
         return JSONResponse({
             "issuer": self.issuer,
             "authorization_endpoint": f"{self.issuer}/authorize",

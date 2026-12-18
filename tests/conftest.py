@@ -50,6 +50,8 @@ os.environ["OIDC_ISSUER"] = f"http://localhost:{IDP_PORT}"
 os.environ["OIDC_CLIENT_ID"] = CLIENT_ID
 os.environ["OIDC_CLIENT_SECRET"] = CLIENT_SECRET
 os.environ["OIDC_PROVIDER_NAME"] = "Keycloak"
+# Testowy dostawca działa na localhost – sieć dopuszczona wprost (ochrona przed SSRF blokuje ją domyślnie).
+os.environ["OIDC_ALLOWED_NETWORKS"] = "127.0.0.0/8,::1/128"
 os.environ["SECRET_KEY"] = "klucz-testowy-do-ciasteczka-sso-0123456789"
 
 from fastapi.testclient import TestClient  # noqa: E402

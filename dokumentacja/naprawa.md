@@ -161,6 +161,7 @@ Naprawa i testy wykryły problemy, których nie było w pierwotnym raporcie:
 |---|---|---|
 | Authlib domyślnie nie sprawdza `aud` w `id_token` – przechodził token wydany dla innej aplikacji (CWE-287) | Test `test_sso_invalid_token_is_rejected[wrong-audience]` | Jawne reguły `iss`/`aud`/`sub` w `oidc.id_token_rules` (OIDC Core 3.1.3.7) |
 | Test połączenia z dostawcą w panelu wysyła żądanie z serwera pod adres od administratora (SSRF, CWE-918) | Przegląd nowej funkcji | Tylko `https://` (lub localhost), tylko GET pod `.well-known`, bez przekierowań, limit czasu, bez zwracania surowej odpowiedzi |
+| Blind SSRF: `https://` z dowolną nazwą rozwiązywaną na adres wewnętrzny (sieci prywatne, localhost, `169.254.169.254`), także w logowaniu przez Authlib (CWE-918) | Zgłoszenie użytkownika (2026-12-18) | `GuardedTransport` w `oidc.py`: DNS przy połączeniu, tylko adresy publiczne lub `OIDC_ALLOWED_NETWORKS`, połączenie do sprawdzonego IP, bez proxy; IP/localhost odrzucane przy zapisie |
 | Limit ciała żądań bez `Content-Length` dawał `400` zamiast `413` | Samokontrola podczas naprawy | `BodySizeLimitMiddleware` liczy ciało w trakcie odbioru |
 | Sprawdzanie schematu po `create_all` zmieniało starą bazę | Samokontrola | Kontrola schematu przed `create_all` |
 | Menedżer połączeń czytany z puli wątków bez blokady | Samokontrola | `threading.Lock` w `ConnectionManager` |

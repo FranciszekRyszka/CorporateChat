@@ -149,10 +149,20 @@ i `nonce`; `state` chroni przed CSRF przy logowaniu. Na ekranie logowania pojawi
 | `OIDC_REDIRECT_URI` | nie | Adres powrotu, gdy serwer nie zna swojego publicznego adresu (np. za proxy); domyślnie `<adres aplikacji>/auth/sso/callback` |
 | `OIDC_SCOPES` | nie | Domyślnie `openid profile email` (musi zawierać `openid`) |
 | `OIDC_USERNAME_CLAIM` | nie | Claim z nickiem, domyślnie `preferred_username` |
+| `OIDC_ALLOWED_NETWORKS` | nie | Sieci niepubliczne, w których może działać dostawca ustawiony **w panelu**, np. `10.20.0.0/16,192.168.5.10` (firmowy Keycloak w sieci wewnętrznej). Domyślnie pusta – patrz niżej |
 
 Zamiast zmiennych środowiskowych dostawcę można ustawić w panelu administratora (sekcja „Dostawca tożsamości”):
 te same pola, przycisk „Sprawdź połączenie” i adres powrotu do wpisania u dostawcy. Gdy ustawiono `OIDC_ISSUER`,
 zmienne mają pierwszeństwo, a panel pokazuje konfigurację tylko do odczytu.
+
+Adres dostawcy z panelu wskazuje, dokąd serwer wysyła żądania (konfiguracja, tokeny, klucze JWKS), dlatego jest
+chroniony przed SSRF: przy każdym połączeniu nazwa jest rozwiązywana w DNS, a połączenie jest odrzucane, gdy którykolwiek
+adres jest niepubliczny – loopback, sieci prywatne, link-local (w tym metadane chmury `169.254.169.254`), `100.64.0.0/10`,
+także w postaci IPv6 (`::ffff:…`, NAT64, 6to4). Połączenie idzie do sprawdzonego adresu IP (odporne na DNS rebinding),
+a certyfikat TLS jest nadal sprawdzany względem nazwy. Adres IP lub `localhost` wpisany wprost jest odrzucany już przy
+zapisie. Dostawcę w sieci wewnętrznej dopuszcza operator serwera zmienną `OIDC_ALLOWED_NETWORKS`; żądania do dostawcy
+z panelu nie używają proxy ze zmiennych `HTTP(S)_PROXY`. Dostawca ustawiony zmiennymi `OIDC_*` nie jest ograniczany –
+ustawia go operator, który i tak ma dostęp do serwera.
 
 **Keycloak** (realm `firma`):
 

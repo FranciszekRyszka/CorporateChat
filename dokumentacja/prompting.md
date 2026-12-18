@@ -71,6 +71,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 64 | 2026-12-14, 20:16 | „Chciałbym, zebys dodal dodatkowo przykladowy plik docker-compose.yml tak, zeby uzytkownik mogl uruchomic to korzystajac z docker compose. Fajnie jakby byl rowniez przyklad z np. Authelia” | `docker-compose.yml` (sama aplikacja) i przykład `deploy/authelia/` (Caddy + Authelia OIDC + aplikacja) z generatorem sekretów, 27 testów i zadaniem potoku z logowaniem SSO w Chromium |
 | 65 | 2026-12-14, 20:33 | „Zrób commit i push” | Commit przykładów Docker Compose na `main`, push i sprawdzenie potoku (pierwsze uruchomienie stosu z Authelią) |
 | 66 | 2026-12-18, 19:28 | „sprawdź plik main.py, a dokładniej linie 1123-1124 oraz 1146-1147, czy ten kod nie jest zbędny na końcu skoro te linie są powtórzone? Sprawdź reszte plików pod kątem powtórzonego kodu” | Usunięty zdublowany blok `admin-key` w `main.py` (polecenie generowało dwa klucze); wspólny start serwera testowego (`serve_in_thread`) i wspólne reguły nowego konta (`_check_new_account`); test pilnuje jednego klucza |
+| 67 | 2026-12-18, 19:41 | „Zrób commit bez pusha. Sprawdź luke Blind SSRF przy weryfikacji dostawcy OIDC, obecnie walidacja _require_https rozeouszcza dowolne adresy https:// i adresy lokalne. … Sprawdź czy można rozwiązać nazwę domenową DNS przed zapytaniem i zablokować adresy prywatne, loopback i link-local” | Commit zmian z promptu 66 (bez pusha); ochrona przed SSRF dla dostawcy z panelu: DNS przy połączeniu, tylko adresy publiczne lub `OIDC_ALLOWED_NETWORKS`, połączenie do sprawdzonego IP, 29 testów |
 
 ## Szczegóły
 
@@ -971,7 +972,29 @@ System: Windows.
 - Testy: 363 passed, 1 skipped. `test_installed_packages_match_lock` nie przechodzi lokalnie także bez tych zmian –
   zainstalowane pakiety różnią się od `requirements.lock` (stan środowiska, nie kodu).
 
+### 67. Commit i ochrona przed Blind SSRF w OIDC (2026-12-18, 19:41)
+
+System: Windows.
+
+- Commit `af0bc77` „Usunięcie powtórzonego kodu: podwójne polecenie admin-key” na `main`, bez pusha.
+- Luka potwierdzona: `_require_https` sprawdzał tylko schemat (`https://` albo `http://localhost`), a nie adres, pod który
+  rozwiązuje się nazwa. Dotyczyło to nie tylko przycisku „Sprawdź połączenie”, ale też logowania SSO: Authlib pobiera
+  konfigurację spod adresu dostawcy, a potem token i JWKS spod adresów z jego odpowiedzi – wszystko z serwera, bez kontroli.
+- Tak, nazwę można rozwiązać przed zapytaniem, ale samo sprawdzenie przed żądaniem nie wystarcza: klient HTTP rozwiązuje
+  nazwę drugi raz i atakujący może wtedy podać inny adres (DNS rebinding). Dlatego kontrola jest w warstwie połączenia
+  (`oidc.py`): własny backend sieciowy httpcore2 rozwiązuje nazwę, odrzuca połączenie, gdy którykolwiek adres jest
+  niepubliczny (`is_global`; także IPv4 ukryty w `::ffff:…`, NAT64 i 6to4; multicast), i łączy się z adresem IP, który
+  przeszedł kontrolę. TLS nadal sprawdza certyfikat względem nazwy (SNI) – sprawdzone na prawdziwych serwerach:
+  `accounts.google.com` przechodzi, `wrong.host.badssl.com` odrzucony.
+- Zakres: dostawca z panelu – test połączenia i wszystkie żądania Authlib (`GuardedOAuth2Client`), bez proxy ze zmiennych
+  środowiskowych. Dostawca ze zmiennych `OIDC_*` bez ograniczeń (ustawia go operator z dostępem do serwera; przykład
+  z Authelią działa bez zmian). Firmowy dostawca w sieci wewnętrznej: zmienna `OIDC_ALLOWED_NETWORKS` (tylko operator).
+  Adres IP lub `localhost` wpisany w panelu – odmowa od razu przy zapisie.
+- 29 nowych testów w `test_admin.py`; mutacyjnie: kontrola wyłączona → 24 zawodzą, Authlib bez transportu z kontrolą →
+  test logowania zawodzi. Całość: 392 passed, 1 skipped (`test_installed_packages_match_lock` pominięty – nie przechodzi
+  lokalnie także bez zmian). Dokumentacja: README (SSO), `owasp.md`, `naprawa.md`, `testing.md`.
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31, 50–60 i 66 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–65 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31, 50–60 i 66–67 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–65 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).
