@@ -301,10 +301,30 @@ def authenticate(db: Session, username: str | None, password: str | None, new_pa
     return user
 
 
-def create_session(db: Session, user_id: int) -> str:
-    """Nowy token przy każdym logowaniu (brak session fixation). Zwraca token; w bazie zostaje tylko skrót."""
+_ANY_PASSWORD = object()
+
+
+def create_session(db: Session, user_id: int, password_hash: str | None | object = _ANY_PASSWORD) -> str:
+    """Nowy token przy każdym logowaniu (brak session fixation). Zwraca token; w bazie zostaje tylko skrót.
+
+    Wyścig z panelem: hasło (albo tożsamość SSO) sprawdzono chwilę wcześniej, a administrator mógł w międzyczasie
+    zablokować konto lub nadać hasło tymczasowe i usunąć wszystkie sesje – ta by przetrwała. Dlatego blokada
+    i hasło (`password_hash` – skrót, który właśnie sprawdzono) są sprawdzane jeszcze raz już po zapisie sesji,
+    w tej samej transakcji. Zapis rozpoczyna transakcję zapisu, więc blokada albo jest już w bazie i ją tu widać,
+    albo zostanie zapisana po tej sesji – i wtedy usunie ją razem z pozostałymi.
+    """
     token = new_session_token()
     db.add(AuthSession(token_hash=hash_token(token), user_id=user_id, expires_at=utcnow() + SESSION_TTL))
+    db.flush()
+    db.expire_all()  # odczyty niżej z bazy, nie z obiektów wczytanych przed zapisem
+    blocked = db.scalar(select(UserBlock.user_id).where(UserBlock.user_id == user_id)) is not None
+    current_hash = db.scalar(select(User.password_hash).where(User.id == user_id))
+    if blocked:
+        db.rollback()
+        raise AccountBlocked("Konto jest zablokowane – skontaktuj się z administratorem")
+    if password_hash is not _ANY_PASSWORD and current_hash != password_hash:
+        db.rollback()
+        raise Unauthorized("Hasło zostało właśnie zmienione przez administratora – zaloguj się ponownie")
     db.commit()
     return token
 
@@ -534,17 +554,18 @@ def _end_all_sessions(db: Session, user_id: int) -> list[str]:
     return hashes
 
 
-def block_user(db: Session, admin_id: int, username: str | None) -> tuple[str, list[str]]:
-    """Blokuje konto i kończy wszystkie jego sesje. Zwraca nick i skróty tokenów sesji czatu."""
+def block_user(db: Session, admin_id: int, username: str | None) -> tuple[str, int, list[str]]:
+    """Blokuje konto i kończy wszystkie jego sesje. Zwraca nick, id konta i skróty usuniętych tokenów sesji czatu."""
     user = _managed_user(db, admin_id, username, "Nie możesz zablokować własnego konta")
     if not is_blocked(db, user.id):
         db.add(UserBlock(user_id=user.id, blocked_by=admin_id))
+    user_id, name = user.id, user.username
     hashes = _end_all_sessions(db, user.id)
     try:
         db.commit()
     except IntegrityError:  # równoległa blokada tego samego konta – efekt jest ten sam
         db.rollback()
-    return user.username, hashes
+    return name, user_id, hashes
 
 
 def unblock_user(db: Session, admin_id: int, username: str | None) -> str:
@@ -568,10 +589,10 @@ def _generate_temporary_password(length: int = 16) -> str:
     return "".join(chars)
 
 
-def issue_temporary_password(db: Session, admin_id: int, username: str | None) -> tuple[str, str, list[str]]:
+def issue_temporary_password(db: Session, admin_id: int, username: str | None) -> tuple[str, int, str, list[str]]:
     """Nadaje hasło tymczasowe (ważne TEMPORARY_PASSWORD_TTL) i kończy wszystkie sesje użytkownika.
 
-    Zwraca nick, hasło (pokazywane administratorowi raz, w bazie tylko hash) i skróty tokenów sesji czatu.
+    Zwraca nick, id konta, hasło (pokazywane administratorowi raz, w bazie tylko hash) i skróty tokenów sesji czatu.
     """
     user = _managed_user(db, admin_id, username, "Własne hasło zmienia się przy logowaniu, nie w panelu")
     if db.scalar(select(UserIdentity.id).where(UserIdentity.user_id == user.id)) is not None:
@@ -589,9 +610,10 @@ def issue_temporary_password(db: Session, admin_id: int, username: str | None) -
         db.add(TemporaryPassword(user_id=user.id, created_by=admin_id, expires_at=expires_at))
     else:
         temporary.created_at, temporary.created_by, temporary.expires_at = utcnow(), admin_id, expires_at
+    user_id, name = user.id, user.username
     hashes = _end_all_sessions(db, user.id)
     db.commit()
-    return user.username, password, hashes
+    return name, user_id, password, hashes
 
 
 # --- Ustawienia z panelu administratora ------------------------------------------------------------

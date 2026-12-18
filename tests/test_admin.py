@@ -15,7 +15,7 @@ from pathlib import Path
 import httpcore2
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from starlette.websockets import WebSocketDisconnect
 
 import main
@@ -24,7 +24,7 @@ import services
 from conftest import TEST_PASSWORD, as_user, forged_identity, session_cookie
 from database import SessionLocal, users_engine
 from fake_idp import CLIENT_ID, CLIENT_SECRET
-from models import Admin, AdminSession, AdminSetupKey, TemporaryPassword, User, UserBlock
+from models import Admin, AdminSession, AdminSetupKey, AuthSession, TemporaryPassword, User, UserBlock
 from security import SecretBox, hash_password, hash_token
 from test_sso import sso_login
 
@@ -375,6 +375,68 @@ def test_admin_can_block_user(client, caplog):
     assert users["ala"]["blocked"] is True and users["ala"]["sessions"] == 0
     event = next(e for e in audit_records(caplog) if e["event"] == "admin_blocked_user")
     assert (event["user"], event["target"], event["sessions"]) == ("szef", "ala", 1)
+
+
+@pytest.mark.parametrize("action", ["block", "temporary-password"])
+def test_ws_of_session_created_during_block_is_closed(client, monkeypatch, action):
+    """Wyścig: logowanie (/auth/login, /auth/sso/callback) kończy się w tej samej chwili co blokada albo nadanie hasła
+    tymczasowego – nowej sesji nie ma jeszcze na liście sesji do zamknięcia. Jej WebSocket i tak musi zostać zamknięty,
+    inaczej dalej dostawałby wiadomości z pokoju."""
+    as_user("ala")
+    late = as_user("ala")  # sesja „z równoległego logowania”
+    late_hash = hash_token(late["Cookie"].split("=", 1)[1])
+    end_all = services._end_all_sessions
+    monkeypatch.setattr(services, "_end_all_sessions",
+                        lambda db, user_id: [h for h in end_all(db, user_id) if h != late_hash])
+    with client.websocket_connect("/ws/general", headers=late) as ws:
+        ws.receive_json()
+        res = client.post(f"/admin/api/users/ala/{action}", headers=admin_headers())
+        assert res.status_code in (201, 204)
+        # Najpierw lista połączeń (przy błędzie test kończy się od razu, zamiast czekać na wiadomość bez końca).
+        assert main.manager.online_users("general") == set()
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+    assert exc.value.code == 4401
+
+
+@pytest.mark.parametrize("action", ["block", "temporary-password"])
+def test_login_finishing_during_block_gets_no_session(client, monkeypatch, action):
+    """Wyścig po stronie logowania: hasło sprawdzone, zanim administrator zablokował konto (albo nadał hasło
+    tymczasowe), a sesja zapisywana już po tym. Logowanie musi się nie udać i nie zostawić ważnej sesji."""
+    as_user("ala")
+    authenticate = services.authenticate
+
+    def admin_acts_meanwhile(db, *args, **kwargs):
+        user = authenticate(db, *args, **kwargs)
+        assert client.post(f"/admin/api/users/ala/{action}", headers=admin_headers()).status_code in (201, 204)
+        return user
+
+    monkeypatch.setattr(services, "authenticate", admin_acts_meanwhile)
+    login = client.post("/auth/login", json={"username": "ala", "password": TEST_PASSWORD})
+    assert login.status_code in (401, 403), login.text
+    assert main.SESSION_COOKIE not in login.cookies
+    with SessionLocal() as db:
+        user_id = services._find_user(db, "ala").id
+        assert db.scalar(select(func.count()).select_from(AuthSession).where(AuthSession.user_id == user_id)) == 0
+
+
+def test_sso_login_finishing_during_block_gets_no_session(client, idp, monkeypatch):
+    """To samo dla /auth/sso/callback: konto SSO zablokowane po sprawdzeniu blokady, przed zapisem sesji."""
+    sso_login(client)  # pierwsze logowanie zakłada konto jan.kowalski
+    client.cookies.clear()
+    login_with_identity = services.login_with_identity
+
+    def admin_blocks_meanwhile(db, *args, **kwargs):
+        user = login_with_identity(db, *args, **kwargs)
+        assert client.post("/admin/api/users/jan.kowalski/block", headers=admin_headers()).status_code == 204
+        return user
+
+    monkeypatch.setattr(services, "login_with_identity", admin_blocks_meanwhile)
+    res = sso_login(client)
+    assert res.status_code == 303 and res.headers["location"] == "/?sso=blocked"
+    with SessionLocal() as db:
+        user_id = services._find_user(db, "jan.kowalski").id
+        assert db.scalar(select(func.count()).select_from(AuthSession).where(AuthSession.user_id == user_id)) == 0
 
 
 def test_blocked_status_is_revealed_only_after_correct_password(client):

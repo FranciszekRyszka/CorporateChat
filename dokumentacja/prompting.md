@@ -72,6 +72,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 65 | 2026-12-14, 20:33 | „Zrób commit i push” | Commit przykładów Docker Compose na `main`, push i sprawdzenie potoku (pierwsze uruchomienie stosu z Authelią) |
 | 66 | 2026-12-18, 19:28 | „sprawdź plik main.py, a dokładniej linie 1123-1124 oraz 1146-1147, czy ten kod nie jest zbędny na końcu skoro te linie są powtórzone? Sprawdź reszte plików pod kątem powtórzonego kodu” | Usunięty zdublowany blok `admin-key` w `main.py` (polecenie generowało dwa klucze); wspólny start serwera testowego (`serve_in_thread`) i wspólne reguły nowego konta (`_check_new_account`); test pilnuje jednego klucza |
 | 67 | 2026-12-18, 19:41 | „Zrób commit bez pusha. Sprawdź luke Blind SSRF przy weryfikacji dostawcy OIDC, obecnie walidacja _require_https rozeouszcza dowolne adresy https:// i adresy lokalne. … Sprawdź czy można rozwiązać nazwę domenową DNS przed zapytaniem i zablokować adresy prywatne, loopback i link-local” | Commit zmian z promptu 66 (bez pusha); ochrona przed SSRF dla dostawcy z panelu: DNS przy połączeniu, tylko adresy publiczne lub `OIDC_ALLOWED_NETWORKS`, połączenie do sprawdzonego IP, 29 testów |
+| 68 | 2026-12-18, 19:54 | „zrób commit bez push. Sprawdź niedomknięty wyscig przy blokowaniu uzytkownika na WebSocket w pliku main.py, a dokładniej przy funkcji admin_block_user. Jesli w tym samym ułamku sekundy zakończy się równoległe logowanie /auth/login lub /auth/sso/callback to nowo utworzona sesja nie znajdzie się na liscie i otwarte połączenie WebSocker dalej będzie odbierać wiadomosci z pokoju” | Commit ochrony przed SSRF (bez pusha); wyścig potwierdzony testami (5 zawodzi na starym kodzie); WebSockety zamykane według konta, ponowna kontrola blokady i hasła po zapisie sesji |
 
 ## Szczegóły
 
@@ -994,7 +995,30 @@ System: Windows.
   test logowania zawodzi. Całość: 392 passed, 1 skipped (`test_installed_packages_match_lock` pominięty – nie przechodzi
   lokalnie także bez zmian). Dokumentacja: README (SSO), `owasp.md`, `naprawa.md`, `testing.md`.
 
+### 68. Commit i wyścig blokady z logowaniem (2026-12-18, 19:54)
+
+System: Windows.
+
+- Commit `69ff908` „Ochrona przed Blind SSRF przy adresie dostawcy OIDC z panelu” na `main`, bez pusha.
+- Wyścig potwierdzony. `admin_block_user` zamykał WebSockety według listy skrótów sesji odczytanej w `block_user`;
+  sesja zapisana przez równoległe logowanie po tym odczycie nie była na liście, więc jej WebSocket zostawał otwarty
+  i odbierał wiadomości z pokoju (wysłać już nic nie mógł – każda wiadomość sprawdza sesję). Drugi skutek tego samego
+  wyścigu: `/auth/login` i `/auth/sso/callback` wydawały sesję kontu zablokowanemu w tej chwili. Ten sam schemat miało
+  nadanie hasła tymczasowego – tam sesja z logowania starym hasłem pozostawała w pełni ważna.
+- Testy odtwarzają wyścig deterministycznie (sesja ukryta przed listą, akcja administratora między sprawdzeniem hasła
+  a zapisem sesji): 5 nowych testów w `test_admin.py`, na starym kodzie wszystkie zawodzą.
+- Naprawa:
+  - `ConnectionManager.close_user`: blokada i hasło tymczasowe zamykają wszystkie połączenia konta (według id, nie listy
+    sesji). Połączenie zarejestrowane już po tym zamknięciu zamyka istniejące ponowne sprawdzenie sesji
+    w `websocket_endpoint` – blokada jest wtedy w bazie.
+  - `services.create_session`: po zapisie sesji, w tej samej transakcji, ponowne sprawdzenie blokady i skrótu hasła
+    (tego, które właśnie zweryfikowano). W SQLite zapis zajmuje blokadę zapisu, więc albo blokada konta jest już
+    widoczna, albo zostanie zapisana później i usunie tę sesję razem z innymi. Przy przejściu na PostgreSQL (plan
+    w `kubernetes.md`) potrzebna będzie blokada wiersza użytkownika (`SELECT … FOR UPDATE`) – przy READ COMMITTED
+    oba sprawdzenia mogą przejść równocześnie; WebSockety i tak zamyka `close_user`.
+- Całość: 397 passed, 1 skipped (`test_installed_packages_match_lock` pominięty jak wcześniej).
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31, 50–60 i 66–67 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–65 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31, 50–60 i 66–68 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–65 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

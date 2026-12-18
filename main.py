@@ -136,6 +136,7 @@ login_settings = LoginSettings(LOCAL_LOGIN_ENV)
 class Connection:
     username: str
     session: str  # skrót tokenu sesji, żeby po wylogowaniu zamknąć tylko połączenia tej sesji
+    user_id: int  # blokada i hasło tymczasowe zamykają wszystkie połączenia konta, także z sesji spoza listy
 
 
 class ConnectionManager:
@@ -196,13 +197,26 @@ class ConnectionManager:
         for ws in sockets:
             await close_quietly(ws, 4410, "Pokój został usunięty")
 
-    async def close_session(self, session: str, reason: str = "Wylogowano") -> None:
+    async def _close_matching(self, predicate, reason: str) -> int:
         with self._lock:
             matching = [(room, ws) for room, conns in self.active.items() for ws, conn in conns.items()
-                        if conn.session == session]
+                        if predicate(conn)]
         for room, ws in matching:
             self.disconnect(room, ws)
             await close_quietly(ws, 4401, reason)
+        return len(matching)
+
+    async def close_session(self, session: str, reason: str = "Wylogowano") -> None:
+        await self._close_matching(lambda conn: conn.session == session, reason)
+
+    async def close_user(self, user_id: int, reason: str) -> int:
+        """Wszystkie połączenia konta – po blokadzie i haśle tymczasowym.
+
+        Nie według listy sesji usuniętych w bazie: logowanie kończące się w tej samej chwili mogło zapisać sesję,
+        której na liście nie było, i otworzyć z nią WebSocket. Połączenie zarejestrowane już po tym zamknięciu
+        zamyka ponowne sprawdzenie sesji w websocket_endpoint (blokada jest wtedy zapisana w bazie).
+        """
+        return await self._close_matching(lambda conn: conn.user_id == user_id, reason)
 
 
 async def close_quietly(ws: WebSocket, code: int, reason: str = "") -> None:
@@ -596,8 +610,14 @@ def login(body: LoginCredentials, request: Request, response: Response, db: Sess
     except services.AccountBlocked:
         audit("login_blocked", user=body.username[:64], ip=ip, level=logging.WARNING)
         raise
+    verified_hash = user.password_hash  # hasło sprawdzone przed chwilą; commit niżej odświeżyłby obiekt z bazy
     services.delete_session(db, request.cookies.get(SESSION_COOKIE))  # poprzednia sesja z tej przeglądarki
-    set_session_cookie(response, request, services.create_session(db, user.id))
+    try:
+        token = services.create_session(db, user.id, password_hash=verified_hash)
+    except services.DomainError:
+        audit("login_raced", user=user.username, ip=ip, level=logging.WARNING)
+        raise
+    set_session_cookie(response, request, token)
     audit("login", user=user.username, ip=ip, password_changed=body.new_password is not None or None)
     return user_to_out(user)
 
@@ -879,12 +899,12 @@ def admin_users(admin: CurrentUser = Depends(current_admin), db: Session = Depen
     ]
 
 
-def _block_user(admin_id: int, username: str) -> tuple[str, list[str]]:
+def _block_user(admin_id: int, username: str) -> tuple[str, int, list[str]]:
     with SessionLocal() as db:
         return services.block_user(db, admin_id, username)
 
 
-def _issue_temporary_password(admin_id: int, username: str) -> tuple[str, str, list[str]]:
+def _issue_temporary_password(admin_id: int, username: str) -> tuple[str, int, str, list[str]]:
     with SessionLocal() as db:
         return services.issue_temporary_password(db, admin_id, username)
 
@@ -892,9 +912,8 @@ def _issue_temporary_password(admin_id: int, username: str) -> tuple[str, str, l
 @admin_api.post("/users/{username}/block", status_code=204)
 async def admin_block_user(username: str, request: Request, admin: CurrentUser = Depends(current_admin)):
     """Blokuje konto: koniec wszystkich sesji (czat i panel), zamknięte połączenia WebSocket, brak logowania."""
-    blocked_user, token_hashes = await run_in_threadpool(_block_user, admin.id, username)
-    for token_hash in token_hashes:
-        await manager.close_session(token_hash, reason="Konto zostało zablokowane")
+    blocked_user, user_id, token_hashes = await run_in_threadpool(_block_user, admin.id, username)
+    await manager.close_user(user_id, reason="Konto zostało zablokowane")
     audit("admin_blocked_user", user=admin.username, ip=client_ip(request), target=blocked_user,
           sessions=len(token_hashes), level=logging.WARNING)
     return Response(status_code=204)
@@ -911,9 +930,8 @@ def admin_unblock_user(username: str, request: Request, admin: CurrentUser = Dep
 @admin_api.post("/users/{username}/temporary-password", status_code=201)
 async def admin_temporary_password(username: str, request: Request, admin: CurrentUser = Depends(current_admin)):
     """Hasło tymczasowe – pokazywane raz; użytkownik musi je zmienić przy logowaniu. Kończy wszystkie jego sesje."""
-    target, password, token_hashes = await run_in_threadpool(_issue_temporary_password, admin.id, username)
-    for token_hash in token_hashes:
-        await manager.close_session(token_hash, reason="Administrator zmienił hasło")
+    target, user_id, password, token_hashes = await run_in_threadpool(_issue_temporary_password, admin.id, username)
+    await manager.close_user(user_id, reason="Administrator zmienił hasło")
     audit("admin_temporary_password", user=admin.username, ip=client_ip(request), target=target,
           sessions=len(token_hashes), level=logging.WARNING)  # samego hasła nie logujemy
     return {"username": target, "temporary_password": password,
@@ -1071,7 +1089,7 @@ async def websocket_endpoint(ws: WebSocket, room: str):
         return
 
     room_name, username = joined.room, joined.username
-    manager.connect(room_name, ws, Connection(username, hash_token(token)))
+    manager.connect(room_name, ws, Connection(username, hash_token(token), joined.user_id))
     # Sesja mogła zostać zakończona (wylogowanie, blokada konta, hasło tymczasowe) między sprawdzeniem powyżej
     # a rejestracją połączenia – wtedy close_session go nie zobaczył, a gniazdo dostawałoby cudze wiadomości.
     if not await run_in_threadpool(_session_is_valid, token):
