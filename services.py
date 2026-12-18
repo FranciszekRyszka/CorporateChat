@@ -246,11 +246,17 @@ def seed(db: Session) -> None:
 
 # --- Konta i sesje (A07-1) -----------------------------------------------------------------------
 
-def register_user(db: Session, username: str | None, password: str | None) -> User:
+def _check_new_account(db: Session, username: str | None, password: str | None) -> tuple[str, str]:
+    """Wspólne reguły nowego konta (czat i administrator): poprawny nick, hasło zgodne z polityką, wolny nick."""
     username = normalize_username(username)
     password = validate_password(password, username)
     if _find_user(db, username) is not None:
         raise Conflict("Nick jest zajęty")
+    return username, password
+
+
+def register_user(db: Session, username: str | None, password: str | None) -> User:
+    username, password = _check_new_account(db, username, password)
     user = User(username=username, password_hash=hash_password(password))
     db.add(user)
     _commit_or_conflict(db, "Nick jest zajęty")
@@ -412,10 +418,7 @@ def create_admin_account(db: Session, username: str | None, password: str | None
     key_row = db.scalar(select(AdminSetupKey).where(AdminSetupKey.key_hash == hash_token(setup_key)))
     if key_row is None or as_utc(key_row.expires_at) <= utcnow():
         raise Forbidden("Nieprawidłowy lub wygasły klucz instalacyjny")
-    username = normalize_username(username)
-    password = validate_password(password, username)
-    if _find_user(db, username) is not None:
-        raise Conflict("Nick jest zajęty")
+    username, password = _check_new_account(db, username, password)
     # Zużycie klucza w tej samej transakcji: przy dwóch równoczesnych próbach tylko jedna usunie wiersz.
     if db.execute(delete(AdminSetupKey).where(AdminSetupKey.id == key_row.id)).rowcount != 1:
         db.rollback()

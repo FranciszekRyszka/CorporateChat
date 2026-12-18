@@ -1120,8 +1120,6 @@ def print_new_admin_key() -> None:
     announce_setup_key(key, "nowy klucz wygenerowany poleceniem admin-key")
 
 
-if __name__ == "__main__" and sys.argv[1:] == ["admin-key"]:
-    print_new_admin_key()
 def server_options(env: Mapping[str, str] = os.environ) -> dict:
     """Ustawienia Uvicorna dla `python main.py` (także w obrazie Dockera).
 

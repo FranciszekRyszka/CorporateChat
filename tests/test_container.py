@@ -9,8 +9,6 @@ import os
 import re
 import subprocess
 import sys
-import threading
-import time
 from pathlib import Path
 
 import httpx
@@ -19,7 +17,7 @@ import uvicorn
 
 import healthcheck
 import main
-from conftest import _free_port
+from conftest import _free_port, serve_in_thread
 from database import drop_all
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,17 +52,8 @@ def proxied_server(request):
     port = _free_port()
     options = {**main.server_options({"FORWARDED_ALLOW_IPS": request.param}), "port": port}
     options.pop("workers")
-    server = uvicorn.Server(uvicorn.Config(main.app, log_level="warning", **options))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started:
-        if time.monotonic() > deadline or not thread.is_alive():
-            pytest.fail("Serwer testowy nie wystartował")
-        time.sleep(0.05)
-    yield f"http://127.0.0.1:{port}"
-    server.should_exit = True
-    thread.join(timeout=10)
+    with serve_in_thread(uvicorn.Config(main.app, log_level="warning", **options)) as url:
+        yield url
 
 
 @pytest.mark.parametrize(("proxied_server", "allowed"), [("127.0.0.1", True), ("10.9.9.9", False)],

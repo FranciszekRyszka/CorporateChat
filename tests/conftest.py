@@ -1,3 +1,4 @@
+import contextlib
 import os
 import re
 import socket
@@ -14,6 +15,24 @@ def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+
+@contextlib.contextmanager
+def serve_in_thread(config: uvicorn.Config):
+    """Serwer Uvicorn w wątku w tle (testy przeglądarkowe, nagłówki proxy); zwraca adres i zatrzymuje serwer na końcu."""
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        if time.monotonic() > deadline or not thread.is_alive():
+            pytest.fail("Serwer testowy nie wystartował")
+        time.sleep(0.05)
+    try:
+        yield f"http://127.0.0.1:{config.port}"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
 
 
 # Konfiguracja musi być ustawiona przed importem aplikacji, która czyta ją przy imporcie.
@@ -155,18 +174,9 @@ def live_server():
     """Prawdziwy serwer Uvicorn na wolnym porcie, na pustych bazach testowych."""
     drop_all()
     reset_app_state()
-    port = _free_port()
-    server = uvicorn.Server(uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started:
-        if time.monotonic() > deadline or not thread.is_alive():
-            pytest.fail("Serwer testowy nie wystartował")
-        time.sleep(0.05)
-    yield f"http://127.0.0.1:{port}"
-    server.should_exit = True
-    thread.join(timeout=10)
+    config = uvicorn.Config(main.app, host="127.0.0.1", port=_free_port(), log_level="warning")
+    with serve_in_thread(config) as url:
+        yield url
 
 
 @pytest.fixture

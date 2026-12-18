@@ -135,6 +135,7 @@ def test_admin_key_command_prints_working_key(client):
     result = subprocess.run([sys.executable, "main.py", "admin-key"], cwd=ROOT, env=env, capture_output=True,
                             text=True, encoding="utf-8", timeout=60)
     assert result.returncode == 0, result.stderr
+    assert len(KEY_RE.findall(result.stderr)) == 1, result.stderr  # jeden klucz – polecenie wykonuje się raz
     key = KEY_RE.search(result.stderr).group(1)
     assert setup_admin(client, key=key).status_code == 201
 

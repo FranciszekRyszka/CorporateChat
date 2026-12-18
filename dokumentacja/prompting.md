@@ -70,6 +70,7 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 63 | 2026-12-14, 19:54 | „Zrób commit i push” | Commit etapu 3 (Dockerfile, potok CI/CD) na `main`, push i sprawdzenie pierwszego przebiegu potoku |
 | 64 | 2026-12-14, 20:16 | „Chciałbym, zebys dodal dodatkowo przykladowy plik docker-compose.yml tak, zeby uzytkownik mogl uruchomic to korzystajac z docker compose. Fajnie jakby byl rowniez przyklad z np. Authelia” | `docker-compose.yml` (sama aplikacja) i przykład `deploy/authelia/` (Caddy + Authelia OIDC + aplikacja) z generatorem sekretów, 27 testów i zadaniem potoku z logowaniem SSO w Chromium |
 | 65 | 2026-12-14, 20:33 | „Zrób commit i push” | Commit przykładów Docker Compose na `main`, push i sprawdzenie potoku (pierwsze uruchomienie stosu z Authelią) |
+| 66 | 2026-12-18, 19:28 | „sprawdź plik main.py, a dokładniej linie 1123-1124 oraz 1146-1147, czy ten kod nie jest zbędny na końcu skoro te linie są powtórzone? Sprawdź reszte plików pod kątem powtórzonego kodu” | Usunięty zdublowany blok `admin-key` w `main.py` (polecenie generowało dwa klucze); wspólny start serwera testowego (`serve_in_thread`) i wspólne reguły nowego konta (`_check_new_account`); test pilnuje jednego klucza |
 
 ## Szczegóły
 
@@ -948,7 +949,29 @@ System: macOS.
 - Czwarty przebieg (`eec7dee`): **cały potok zielony** – w tym przebiegu ponowienie nie było potrzebne; logowanie
   przez Authelię 12/12, brak błędów w logach Caddy i Authelii, publikacja w GHCR.
 
+### 66. Powtórzony kod (2026-12-18, 19:28)
+
+System: Windows.
+
+- `main.py`: linie 1123–1124 (`if __name__ == "__main__" and sys.argv[1:] == ["admin-key"]: print_new_admin_key()`)
+  to kopia bloku z końca pliku, wstawiona przy etapie 3 (`664425d`) przed `server_options`. Nie była tylko zbędna:
+  `python main.py admin-key` wykonywał polecenie dwa razy – w bazie powstawały dwa ważne klucze instalacyjne, a na
+  konsoli dwie ramki. Usunięta pierwsza kopia; blok na końcu zostaje (potrzebuje `server_options` zdefiniowanego wyżej).
+  `test_admin_key_command_prints_working_key` sprawdza teraz, że wypisany jest dokładnie jeden klucz (na starym kodzie
+  test nie przechodzi: `assert 2 == 1`).
+- Przegląd reszty plików skryptem szukającym identycznych bloków linii (kod aplikacji, statyczne pliki, testy).
+  Poprawione:
+  - `services.py`: `register_user` i `setup_admin` powtarzały normalizację nicku, sprawdzenie hasła i zajętości nicku
+    – teraz wspólna funkcja `_check_new_account`;
+  - `tests/conftest.py` i `tests/test_container.py`: identyczny start serwera Uvicorn w wątku (fixture `live_server`
+    i `proxied_server`) – teraz wspólny `serve_in_thread` w `conftest.py`.
+- Pozostawione świadomie: funkcja `api()` w `static/app.js` i `static/admin.js` (różny prefiks adresów, obsługa 401
+  i typ błędu; strony ładowane osobno), kolumny `Session`/`AdminSession` w `models.py` (różne tabele i indeksy),
+  powtarzalne fragmenty testów (czytelność pojedynczego testu).
+- Testy: 363 passed, 1 skipped. `test_installed_packages_match_lock` nie przechodzi lokalnie także bez tych zmian –
+  zainstalowane pakiety różnią się od `requirements.lock` (stan środowiska, nie kodu).
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31 i 50–60 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–65 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31, 50–60 i 66 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–65 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).
