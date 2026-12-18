@@ -75,6 +75,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 68 | 2026-12-18, 19:54 | „zrób commit bez push. Sprawdź niedomknięty wyscig przy blokowaniu uzytkownika na WebSocket w pliku main.py, a dokładniej przy funkcji admin_block_user. Jesli w tym samym ułamku sekundy zakończy się równoległe logowanie /auth/login lub /auth/sso/callback to nowo utworzona sesja nie znajdzie się na liscie i otwarte połączenie WebSocker dalej będzie odbierać wiadomosci z pokoju” | Commit ochrony przed SSRF (bez pusha); wyścig potwierdzony testami (5 zawodzi na starym kodzie); WebSockety zamykane według konta, ponowna kontrola blokady i hasła po zapisie sesji |
 | 69 | 2026-12-18, 20:15 | „zrób commit bez push. Do poprawy jest jeszcze kilka rzeczy:” + wklejona lista: zależności deweloperskie bez kontroli hashy w CI, rozbieżne liczby w `testing.md`, nieaktualny status A03-1 w `owasp.md` i `naprawa.md`, `models.py` w drzewie plików README | Commit poprawki wyścigu (bez pusha); `requirements-dev.lock` z hashami w obu potokach i 2 testy; ujednolicone liczby i aktualna sekcja „Wyniki” (400 passed, 1 skipped); A03-1 „Naprawione”; README uzupełnione |
 | 70 | 2026-12-18, 21:33 | „zrób commit i push” | Commit poprawek z listy uwag (plik blokady narzędzi deweloperskich, dokumentacja, README) i push czterech commitów na `origin/main` |
+| 71 | 2026-12-18, 21:35 | „chciałbym, żebys zobaczył PRy dependabota. Czy cos tutaj mozna podniesc do wyzszych wersji?” | Przegląd 6 PR-ów Dependabota; aktualizacja bibliotek do najnowszych wersji w `requirements*.txt` i obu plikach blokady (400 passed, 1 skipped, pip-audit czysty); obraz Pythona 3.15 odrzucony (distroless ma 3.13) |
+| 72 | 2026-12-18, 22:47 | „tak, zrób commit i push oraz zamknij PR-y” | Commit i push aktualizacji zależności; zamknięte PR-y Dependabota #1–#4, #7, #8 z komentarzem |
 
 ## Szczegóły
 
@@ -1046,8 +1048,30 @@ System: Windows.
 - Commit poprawek z promptu 69 (`requirements-dev.lock`, potoki CI, Dependabot, `testing.md`, `owasp.md`, `naprawa.md`,
   README, testy w `test_container.py`) na `main`.
 - Push na `origin/main` wraz z wcześniejszymi commitami bez pusha (powtórzony kod, Blind SSRF, wyścig blokady).
+### 71. Przegląd PR-ów Dependabota (2026-12-18, 21:35)
+
+System: Windows.
+
+- Otwarte PR-y: #1 (obraz `python` 3.13 → 3.15), #2 (uvicorn 0.56.0), #3 (httpx2 2.18.1), #4 (authlib 1.9.11),
+  #7 (fastapi 0.165.2), #8 (playwright 1.65.3). PR-y bibliotek aplikacji nie przechodzą testów: Dependabot zmienia
+  tylko `requirements.txt`, a nie generuje ponownie `requirements.lock` (test zgodności pliku blokady); wszystkie
+  powstały przed `requirements-dev.lock`.
+- Aktualizacja wykonana lokalnie do nowszych wersji niż w PR-ach: FastAPI 0.168.3 (Starlette 1.11.0), Uvicorn 0.58.0,
+  SQLAlchemy 2.1.10, Authlib 1.9.12, httpx2/httpcore2 2.18.1, httpx 0.29.0, Playwright 1.66.1, pip-audit 2.10.1;
+  oba pliki blokady wygenerowane ponownie. Czyste środowisko z `requirements-dev.lock`: 400 passed, 1 skipped
+  (w tym testy SSRF zależne od wewnętrznego transportu httpx2), pip-audit bez podatności.
+- PR #1 do odrzucenia: obraz końcowy `distroless/python3-debian13` ma Pythona 3.13, a koła binarne z etapu budowania
+  muszą pasować do tej wersji.
+- Zmiany bez commita.
+### 72. Commit, push i zamknięcie PR-ów Dependabota (2026-12-18, 22:47)
+
+System: Windows.
+
+- Commit aktualizacji zależności z promptu 71 na `main` i push na `origin/main`.
+- PR-y #2, #3, #4, #7, #8 zamknięte jako zastąpione przez commit z nowszymi wersjami i plikami blokady; PR #1
+  (obraz `python` 3.15) zamknięty – obraz końcowy distroless ma Pythona 3.13.
 
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31, 50–60 i 66–70 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–65 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31, 50–60 i 66–72 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–65 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

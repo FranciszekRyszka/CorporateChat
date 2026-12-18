@@ -424,15 +424,15 @@ Film pokazuje, co działo się na ekranie; sprawdzenia, których nie widać (np.
 
 **Ostatnie uruchomienie: 2026-12-18, Windows 11** – czyste środowisko wirtualne zainstalowane wyłącznie
 z `requirements-dev.lock` (`--require-hashes`), czyli dokładnie te wersje co w CI i obrazie.
-Środowisko: Python 3.12.4, pytest 9.2.0, httpx 0.28.1, httpx2 2.16.2, Playwright 1.65.2 (przeglądarka: Edge),
-FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi 25.1.0, Authlib 1.9.10.
+Środowisko: Python 3.12.4, pytest 9.2.0, httpx 0.29.0, httpx2 2.18.1, Playwright 1.66.1 (przeglądarka: Edge),
+FastAPI 0.168.3, Starlette 1.11.0, SQLAlchemy 2.1.10, Uvicorn 0.58.0, argon2-cffi 25.1.0, Authlib 1.9.12.
 
 | Grupa | Polecenie | Wynik | Czas |
 |---|---|---|---|
 | Przeglądarkowe | `python -m pytest -m browser` | 19 passed | 29,9 s |
 | Bezpieczeństwa bez przeglądarki | `python -m pytest -m "security and not browser"` | 274 passed | 149,4 s |
 | Funkcjonalne | `python -m pytest -m "not security"` | 116 passed, 1 skipped | 36,7 s |
-| **Całość** | `python -m pytest` | **400 passed, 1 skipped, 0 failed** | 206,6 s |
+| **Całość** | `python -m pytest` | **400 passed, 1 skipped, 0 failed** | 221,6 s |
 | Skan zależności | `pip-audit --require-hashes -r requirements.lock` i `-r requirements-dev.lock` | No known vulnerabilities found (oba) | – |
 
 Grupy się nakładają (10 testów przeglądarkowych to też testy bezpieczeństwa), dlatego ich suma jest większa niż całość.
@@ -483,3 +483,4 @@ zainstalowane tam pakiety różnią się od pliku blokady – test działa zgodn
 | 2026-12-18 | Windows 11 | 392 passed, 1 skipped (w tym 19 przeglądarkowych, Edge); `test_installed_packages_match_lock` pominięty | Blind SSRF przy adresie dostawcy OIDC: 29 nowych testów w `test_admin.py`; zdublowane polecenie `admin-key` (test pilnuje jednego klucza). Test zgodności z `requirements.lock` nie przechodzi lokalnie także bez zmian – pakiety w środowisku różnią się od pliku blokady |
 | 2026-12-18 | Windows 11 | 397 passed, 1 skipped (w tym 19 przeglądarkowych, Edge); `test_installed_packages_match_lock` pominięty | Wyścig blokady / hasła tymczasowego z równoległym logowaniem: 5 nowych testów w `test_admin.py` (na starym kodzie wszystkie zawodzą) |
 | 2026-12-18 | Windows 11, czyste środowisko z `requirements-dev.lock` | 400 passed, 1 skipped (w tym 19 przeglądarkowych, Edge); pip-audit obu plików blokady: brak podatności | `requirements-dev.lock` z hashami i 2 nowe testy w `test_container.py`; ujednolicone liczby testów i sekcja „Wyniki” |
+| 2026-12-18 | Windows 11, czyste środowisko z `requirements-dev.lock` | 400 passed, 1 skipped (w tym 19 przeglądarkowych, Edge); pip-audit obu plików blokady: brak podatności | Aktualizacja zależności zamiast PR-ów Dependabota: FastAPI 0.168.3, Starlette 1.11.0, Uvicorn 0.58.0, SQLAlchemy 2.1.10, Authlib 1.9.12, httpx2/httpcore2 2.18.1, httpx 0.29.0, Playwright 1.66.1, pip-audit 2.10.1 |
