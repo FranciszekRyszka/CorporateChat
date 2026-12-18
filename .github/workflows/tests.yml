@@ -49,13 +49,12 @@ jobs:
           cache: pip
           cache-dependency-path: |
             requirements*.txt
-            requirements.lock
+            requirements*.lock
 
       - name: Instalacja zależności
-        # Najpierw dokładnie te wersje co w obrazie (z kontrolą hashy), potem narzędzia testowe.
-        run: |
-          python -m pip install --require-hashes -r requirements.lock
-          python -m pip install -r requirements-dev.txt
+        # Pełne drzewo z kontrolą hashy: pakiety aplikacji w wersjach z obrazu (requirements.lock) i narzędzia testowe
+        # razem z ich zależnościami pośrednimi – podmieniony pakiet nie wykona kodu na maszynie CI.
+        run: python -m pip install --require-hashes -r requirements-dev.lock
 
       - name: Pamięć podręczna przeglądarek Playwright
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -134,15 +133,14 @@ jobs:
           cache: pip
           cache-dependency-path: |
             requirements*.txt
-            requirements.lock
+            requirements*.lock
 
       - name: Instalacja pip-audit
-        # Ta sama wersja co w requirements-dev.txt.
-        run: python -m pip install pip-audit==2.10.0
+        # Z pliku blokady (z hashami), razem z zależnościami pośrednimi – jak w zadaniu z testami.
+        run: python -m pip install --require-hashes -r requirements-dev.lock
 
       - name: Skan znanych podatności (baza PyPI / OSV)
-        # Pełne drzewo zależności obrazu (z plikiem blokady, także pakiety pośrednie) i narzędzia testowe osobno –
-        # pip nie łączy plików z hashami i bez nich w jednym wywołaniu.
+        # Pełne drzewa zależności obrazu i narzędzi testowych (pliki blokady, także pakiety pośrednie).
         run: |
           pip-audit --require-hashes -r requirements.lock --progress-spinner off
-          pip-audit -r requirements-dev.txt --progress-spinner off
+          pip-audit --require-hashes -r requirements-dev.lock --progress-spinner off

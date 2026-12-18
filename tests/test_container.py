@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 DOCKERIGNORE = (ROOT / ".dockerignore").read_text(encoding="utf-8")
 LOCK = (ROOT / "requirements.lock").read_text(encoding="utf-8")
+DEV_LOCK = (ROOT / "requirements-dev.lock").read_text(encoding="utf-8")
 APP_MODULES = sorted(p.name for p in ROOT.glob("*.py"))  # moduły aplikacji (testy są w tests/)
 
 
@@ -169,8 +170,8 @@ def test_dockerignore_is_an_allow_list_without_data():
 
 # --- requirements.lock -----------------------------------------------------------------------------
 
-def _locked() -> dict[str, str]:
-    return {m[0].lower().replace("_", "-"): m[1] for m in re.findall(r"^([A-Za-z0-9._-]+)==([^\s;\\]+)", LOCK, re.M)}
+def _locked(text: str = LOCK) -> dict[str, str]:
+    return {m[0].lower().replace("_", "-"): m[1] for m in re.findall(r"^([A-Za-z0-9._-]+)==([^\s;\\]+)", text, re.M)}
 
 
 def test_lock_matches_requirements():
@@ -185,6 +186,26 @@ def test_every_locked_package_has_hashes():
     entries = re.findall(r"^[A-Za-z0-9._-]+==.*?(?=^[A-Za-z0-9]|\Z)", LOCK, re.M | re.S)
     without_hash = [entry.split()[0] for entry in entries if "--hash=sha256:" not in entry]
     assert len(entries) == len(_locked()) >= 30 and without_hash == []
+
+
+def test_dev_lock_matches_requirements():
+    """Narzędzia testowe w CI z pliku blokady z hashami (requirements-dev.lock): wersje z requirements-dev.txt,
+    każdy pakiet z hashem, a pakiety aplikacji w tych samych wersjach co w obrazie (requirements.lock)."""
+    dev = _locked(DEV_LOCK)
+    pinned = re.findall(r"^([A-Za-z0-9._-]+)(?:\[[^\]]*\])?==(\S+)", (ROOT / "requirements-dev.txt").read_text(), re.M)
+    assert {name: version for name, version in pinned if dev.get(name.lower()) != version} == {}, \
+        "Wygeneruj ponownie requirements-dev.lock (polecenie w nagłówku pliku)"
+    assert {name: version for name, version in _locked().items() if dev.get(name) != version} == {}
+    entries = re.findall(r"^[A-Za-z0-9._-]+==.*?(?=^[A-Za-z0-9]|\Z)", DEV_LOCK, re.M | re.S)
+    assert len(entries) == len(dev) and [e.split()[0] for e in entries if "--hash=sha256:" not in e] == []
+
+
+def test_ci_installs_dev_tools_only_with_hashes():
+    """Żadne `pip install` w potokach nie instaluje pakietów bez kontroli hashy (requirements-dev.txt, nazwa==wersja)."""
+    for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
+        for line in workflow.read_text(encoding="utf-8").splitlines():
+            if "pip install" in line and not line.lstrip().startswith("#"):
+                assert "--require-hashes" in line, f"{workflow.name}: {line.strip()}"
 
 
 def test_installed_packages_match_lock():

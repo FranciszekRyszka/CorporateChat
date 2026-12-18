@@ -73,6 +73,8 @@ Godziny są w czasie lokalnym, odczytane z zapisu sesji (z dokładnością do mi
 | 66 | 2026-12-18, 19:28 | „sprawdź plik main.py, a dokładniej linie 1123-1124 oraz 1146-1147, czy ten kod nie jest zbędny na końcu skoro te linie są powtórzone? Sprawdź reszte plików pod kątem powtórzonego kodu” | Usunięty zdublowany blok `admin-key` w `main.py` (polecenie generowało dwa klucze); wspólny start serwera testowego (`serve_in_thread`) i wspólne reguły nowego konta (`_check_new_account`); test pilnuje jednego klucza |
 | 67 | 2026-12-18, 19:41 | „Zrób commit bez pusha. Sprawdź luke Blind SSRF przy weryfikacji dostawcy OIDC, obecnie walidacja _require_https rozeouszcza dowolne adresy https:// i adresy lokalne. … Sprawdź czy można rozwiązać nazwę domenową DNS przed zapytaniem i zablokować adresy prywatne, loopback i link-local” | Commit zmian z promptu 66 (bez pusha); ochrona przed SSRF dla dostawcy z panelu: DNS przy połączeniu, tylko adresy publiczne lub `OIDC_ALLOWED_NETWORKS`, połączenie do sprawdzonego IP, 29 testów |
 | 68 | 2026-12-18, 19:54 | „zrób commit bez push. Sprawdź niedomknięty wyscig przy blokowaniu uzytkownika na WebSocket w pliku main.py, a dokładniej przy funkcji admin_block_user. Jesli w tym samym ułamku sekundy zakończy się równoległe logowanie /auth/login lub /auth/sso/callback to nowo utworzona sesja nie znajdzie się na liscie i otwarte połączenie WebSocker dalej będzie odbierać wiadomosci z pokoju” | Commit ochrony przed SSRF (bez pusha); wyścig potwierdzony testami (5 zawodzi na starym kodzie); WebSockety zamykane według konta, ponowna kontrola blokady i hasła po zapisie sesji |
+| 69 | 2026-12-18, 20:15 | „zrób commit bez push. Do poprawy jest jeszcze kilka rzeczy:” + wklejona lista: zależności deweloperskie bez kontroli hashy w CI, rozbieżne liczby w `testing.md`, nieaktualny status A03-1 w `owasp.md` i `naprawa.md`, `models.py` w drzewie plików README | Commit poprawki wyścigu (bez pusha); `requirements-dev.lock` z hashami w obu potokach i 2 testy; ujednolicone liczby i aktualna sekcja „Wyniki” (400 passed, 1 skipped); A03-1 „Naprawione”; README uzupełnione |
+| 70 | 2026-12-18, 21:33 | „zrób commit i push” | Commit poprawek z listy uwag (plik blokady narzędzi deweloperskich, dokumentacja, README) i push czterech commitów na `origin/main` |
 
 ## Szczegóły
 
@@ -1018,7 +1020,34 @@ System: Windows.
     oba sprawdzenia mogą przejść równocześnie; WebSockety i tak zamyka `close_user`.
 - Całość: 397 passed, 1 skipped (`test_installed_packages_match_lock` pominięty jak wcześniej).
 
+### 69. Commit i poprawki z listy uwag (2026-12-18, 20:15)
+
+System: Windows.
+
+- Commit `60f70a6` „Wyścig blokady i hasła tymczasowego z równoległym logowaniem” na `main`, bez pusha.
+- **Zależności deweloperskie w CI:** nowy `requirements-dev.lock` (pełne drzewo narzędzi testowych z hashami SHA-256,
+  `uv pip compile … -c requirements.lock --universal --generate-hashes` – pakiety aplikacji w tych samych wersjach co
+  w obrazie). `tests.yml` i `ci-cd.yml` instalują tylko `pip install --require-hashes -r requirements-dev.lock`, także
+  sam pip-audit; pip-audit skanuje oba pliki blokady. Nowe testy w `test_container.py`: zgodność pliku blokady
+  z `requirements-dev.txt` i `requirements.lock`, hash przy każdym pakiecie, każde `pip install` w potokach
+  z `--require-hashes`. Sprawdzone w czystym środowisku wirtualnym zainstalowanym z pliku blokady (instalacja
+  z kontrolą hashy działa, pip-audit bez podatności). Pierwszy przebieg w GitHub Actions nastąpi po pushu.
+- **`testing.md`:** liczby zgodne z faktycznie zebranymi testami (`test_container.py` 20, nagłówki 75 i 82, razem 401);
+  brakujący w tabeli A02-2 `test_static_files_are_revalidated`; sekcja „Wyniki” z dzisiejszego uruchomienia
+  (400 passed, 1 skipped – uprawnienia POSIX na Windows) z czasami grup; nowy wiersz historii.
+- **A03-1:** w `owasp.md` i `naprawa.md` status „Naprawione” (pliki blokady, Dependabot, pip-audit, Trivy), podsumowanie
+  w `naprawa.md`: 20 naprawionych, 2 częściowo (A04-1, A04-2 – zależne od wdrożenia).
+- **README:** `models.py` z podziałem na trzy bazy i wszystkimi tabelami (w tym `user_blocks`, `temporary_passwords`,
+  `archived_messages`); instrukcje testów i pip-audit z plikami blokady.
+### 70. Commit i push (2026-12-18, 21:33)
+
+System: Windows.
+
+- Commit poprawek z promptu 69 (`requirements-dev.lock`, potoki CI, Dependabot, `testing.md`, `owasp.md`, `naprawa.md`,
+  README, testy w `test_container.py`) na `main`.
+- Push na `origin/main` wraz z wcześniejszymi commitami bez pusha (powtórzony kod, Blind SSRF, wyścig blokady).
+
 ## Uwagi
 
-- Prompty 1–3, 13, 15–20, 26–31, 50–60 i 66–68 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–65 w osobnej sesji Claude Code na macOS.
+- Prompty 1–3, 13, 15–20, 26–31, 50–60 i 66–70 wykonano na Windows, a prompty 4–12, 14, 21–25 i 32–49 oraz 61–65 w osobnej sesji Claude Code na macOS.
 - Pominięto komendy Claude Code, które nie były promptami (`/rename`, `/login`, `/restart`).

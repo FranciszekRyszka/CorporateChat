@@ -3,6 +3,7 @@
 #
 # requirements.lock (pip z hashami) aktualizuje się poleceniem z nagłówka pliku po zmianie requirements.txt;
 # test tests/test_container.py::test_lock_matches_requirements przypomni o tym w pull requeście Dependabota.
+# To samo dla requirements-dev.lock po zmianie requirements-dev.txt (test_dev_lock_matches_requirements).
 #
 # cooldown: nowa wersja jest proponowana dopiero 7 dni po publikacji – czas na wykrycie i wycofanie
 # złośliwego lub wadliwego wydania (atak na łańcuch dostaw), zanim trafi do projektu.
@@ -26,7 +27,7 @@ updates:
     cooldown:
       default-days: 7
 
-  - package-ecosystem: pip  # wersje w requirements.txt i requirements-dev.txt
+  - package-ecosystem: pip  # wersje w requirements.txt i requirements-dev.txt (pliki .lock – polecenia z ich nagłówków)
     directory: /
     schedule:
       interval: weekly

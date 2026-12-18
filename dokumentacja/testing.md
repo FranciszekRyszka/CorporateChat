@@ -6,7 +6,7 @@ Luki bezpieczeństwa, na których opierają się testy bezpieczeństwa, opisuje 
 ## Szybki start
 
 ```bash
-pip install -r requirements-dev.txt   # pytest, httpx, playwright, pip-audit
+pip install --require-hashes -r requirements-dev.lock   # pytest, httpx, playwright, pip-audit + aplikacja
 python -m pytest                       # wszystkie testy
 ```
 
@@ -24,7 +24,7 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | Testy pasujące do nazwy | `python -m pytest -k websocket` |
 | Pokaż pominięte / xfail / xpass | dodaj `-rsxX` |
 | Otwarte luki jako zwykłe błędy | `python -m pytest -m security --runxfail` |
-| Skan zależności (znane CVE) | `pip-audit -r requirements.txt -r requirements-dev.txt` |
+| Skan zależności (znane CVE) | `pip-audit --require-hashes -r requirements.lock` i `pip-audit --require-hashes -r requirements-dev.lock` |
 | Jak w CI (brak przeglądarki = błąd, ślady z nieudanych testów) | `REQUIRE_BROWSER_TESTS=1 PLAYWRIGHT_TRACE_DIR=test-results python -m pytest` |
 
 ## Struktura
@@ -41,10 +41,10 @@ Testy nie zapisują nic do `users.db` ani `messages.db` (szczegóły w sekcji �
 | `tests/test_security_owasp.py` | 75 | `security` | Znaleziska z `owasp.md` (A01–A10) |
 | `tests/test_security_xss.py` | 82 | `security`, 4 × `browser` | Cross-Site Scripting (czat i panel administratora) |
 | `tests/test_sso.py` | 26 | `security`, 2 × `browser` | Logowanie SSO (OpenID Connect) |
-| `tests/test_container.py` | 18 | – | Etap 3: konfiguracja serwera w kontenerze (`HOST`, `FORWARDED_ALLOW_IPS`), `/healthz`, `healthcheck.py`, `DATA_DIR`, reguły dla `Dockerfile`, `.dockerignore` i `requirements.lock` |
+| `tests/test_container.py` | 20 | – | Etap 3: konfiguracja serwera w kontenerze (`HOST`, `FORWARDED_ALLOW_IPS`), `/healthz`, `healthcheck.py`, `DATA_DIR`, reguły dla `Dockerfile`, `.dockerignore`, `requirements.lock` i `requirements-dev.lock`; `pip install` w potokach CI tylko z `--require-hashes` |
 | `tests/test_admin.py` | 101 | `security`, 4 × `browser` | Panel administratora: użytkownicy, blokady, hasła tymczasowe, ochrona przed SSRF przy adresie dostawcy |
 | `tests/test_compose.py` | 28 | – | Przykłady Docker Compose: ograniczenia kontenerów, porty tylko na 127.0.0.1, digesty obrazów, brak sekretów w plikach, spójność adresów (Caddy, Authelia, zmienne aplikacji), konfiguracja Authelii wyrenderowana jak przez jej filtr szablonów, `generate_secrets.py` (skróty PBKDF2 zgodne z Authelią, certyfikaty, uprawnienia plików, brak klucza CA) |
-| **Razem** | **399** | | |
+| **Razem** | **401** | | |
 
 `tests/smoke_container.py` i `tests/sso_authelia.py` nie są zbierane przez pytest – to testy uruchomionych kontenerów
 w potoku CI/CD (test dymny obrazu i logowanie przez Authelię w przykładzie `deploy/authelia/`).
@@ -138,7 +138,7 @@ Dzięki temu zestaw pozostaje zielony mimo znanych luk, a naprawa luki lub regre
 Każdy z tych testów zaczął przechodzić po naprawie; teraz pilnuje, żeby luka nie wróciła (regresja = `failed`).
 Helper `known_vuln` zostaje w pliku dla przyszłych znalezisk.
 
-## `test_security_owasp.py` (74 testy)
+## `test_security_owasp.py` (75 testów)
 
 Identyfikator znaleziska z `owasp.md` jest w nazwie testu. „Status” to wynik ostatniego uruchomienia;
 „nowy” – test dodany przy naprawie, sprawdzający wprowadzony mechanizm.
@@ -171,6 +171,7 @@ Identyfikator znaleziska z `owasp.md` jest w nazwie testu. „Status” to wynik
 | A02-2 | `test_a02_2_security_headers_are_set` (×4) | CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy` | passed |
 | A02-2 | `test_a02_2_csp_blocks_inline_scripts_and_framing` | CSP bez `unsafe-inline`/`unsafe-eval`, brak skryptów i stylów inline w HTML | passed (nowy) |
 | A02-2 | `test_a02_2_api_responses_are_not_cached` | `Cache-Control: no-store` dla API | passed (nowy) |
+| A02-2 | `test_static_files_are_revalidated` | Pliki `static/` z `Cache-Control: no-cache` i `ETag` – po aktualizacji przeglądarka pobiera nowy `app.js` | passed (nowy) |
 | A02-2 | `test_a02_2_hsts_over_https` | Przez HTTPS nagłówek HSTS | passed (nowy) |
 | A02-3 | `test_a02_3_api_docs_are_disabled` (×3) | `/docs`, `/redoc`, `/openapi.json` wyłączone | passed |
 | A03-1 | `test_a03_1_dependencies_are_pinned` (×2) | Wersje w `requirements*.txt` przypięte (`==`) | passed |
@@ -217,7 +218,7 @@ Techniki użyte do testów trudnych do wywołania:
 - **A06-2, A10-3:** analiza drzewa składni (`ast`) pliku `main.py`.
 - Fixture `raw_client` (`TestClient(raise_server_exceptions=False)`) zwraca `500` tak jak prawdziwy serwer, zamiast rzucać wyjątek w teście.
 
-## `test_security_xss.py` (81 testów)
+## `test_security_xss.py` (82 testy)
 
 Scenariusz: atakujący zapisuje w czacie złośliwy JavaScript, który miałby się wykonać w przeglądarkach innych
 użytkowników – przy wczytaniu historii (stored XSS) albo od razu po rozesłaniu wiadomości przez WebSocket.
@@ -343,8 +344,8 @@ requeście i ręcznie. Testy są w `.github/workflows/tests.yml`, wywoływanym p
 
 | Zadanie | Co robi |
 |---|---|
-| **Testy (Python 3.12 / 3.13 / 3.15)** | Ubuntu 24.04, zależności z `requirements.lock` (`--require-hashes`, te same wersje co w obrazie) i `requirements-dev.txt`, Chromium dla Playwrighta. Dwa kroki: testy bez przeglądarki (`-m "not browser"`) i przeglądarkowe (`-m browser`) – drugi wykonuje się także po błędzie pierwszego. 3.12 – Windows, 3.13 – obraz Dockera, 3.15 – macOS |
-| **Audyt zależności (pip-audit)** | Skan `requirements.lock` (całe drzewo zależności, z hashami) i `requirements-dev.txt` w bazie PyPI / OSV |
+| **Testy (Python 3.12 / 3.13 / 3.15)** | Ubuntu 24.04, zależności z `requirements-dev.lock` (`--require-hashes`, pełne drzewo narzędzi testowych; pakiety aplikacji w tych samych wersjach co `requirements.lock` w obrazie), Chromium dla Playwrighta. Dwa kroki: testy bez przeglądarki (`-m "not browser"`) i przeglądarkowe (`-m browser`) – drugi wykonuje się także po błędzie pierwszego. 3.12 – Windows, 3.13 – obraz Dockera, 3.15 – macOS |
+| **Audyt zależności (pip-audit)** | Skan `requirements.lock` i `requirements-dev.lock` (całe drzewa zależności, z hashami) w bazie PyPI / OSV; sam pip-audit instalowany z `requirements-dev.lock` |
 | **Skan kodu** | Semgrep (`p/python`, `p/owasp-top-ten`, `p/javascript`, `p/xss`, `p/dockerfile`, `p/github-actions`, `p/secrets`; każde znalezisko zatrzymuje potok), Trivy `fs` (zależności, sekrety, konfiguracja; `HIGH`/`CRITICAL` z poprawką), Hadolint (`warning`+). Wyniki SARIF w zakładce *Security* |
 | **Obraz** | Budowanie, Trivy `image` (`HIGH`/`CRITICAL` z poprawką), SBOM CycloneDX, uruchomienie z `--read-only`, `--cap-drop ALL`, `no-new-privileges`, limitami, oczekiwanie na `healthy`, kontrola w kontenerze (UID 65532, brak `/bin/sh` i `pip`, kod tylko do odczytu, brak plików z danymi w `/app`, bazy `0600` w `/data`, `CapEff` = 0) i test dymny `tests/smoke_container.py` (HTTP, CSP, rejestracja, ciasteczko `Secure`, WebSocket) |
 | **Docker Compose** | Ten sam obraz (artefakt): `docker-compose.yml` – start z `--wait` (stan `healthy`) i test dymny; `deploy/authelia/` – `generate_secrets.py`, start Caddy + Authelia + aplikacji, `tests/sso_authelia.py`: certyfikat sprawdzony względem CA przykładu, issuer i PKCE w konfiguracji Authelii, w Chromium logowanie przez Authelię (błędne hasło odrzucone, poprawne + zgoda), sesja czatu i flagi ciasteczka; logi Caddy i Authelii bez błędów (poza celowo błędnym hasłem). Logi bez klucza instalacyjnego |
@@ -362,7 +363,7 @@ Szczegóły:
   `packages: write` i `id-token: write` – tylko publikacja, uruchamiana wyłącznie z `main` (pull requesty nie publikują).
   Skanery jako obrazy przypięte do digestu, skan obrazu z pliku (bez gniazda Dockera), akcje przypięte do pełnych SHA commitów,
   `persist-credentials: false`, limit czasu zadań, brak sekretów – testy używają własnego testowego dostawcy OIDC i tymczasowych baz.
-- Pamięć podręczna: paczki pip (klucz: `requirements*.txt`) i przeglądarki Playwright (klucz: `requirements-dev.txt`).
+- Pamięć podręczna: paczki pip (klucz: `requirements*.txt`, `requirements*.lock`) i przeglądarki Playwright (klucz: `requirements-dev.txt`).
 - Nowy push do tej samej gałęzi przerywa poprzednie uruchomienie (`concurrency`).
 - Pliki sprawdzone `actionlint` 1.7.12 i `zizmor` 1.33.1 (jedna wskazówka `low`: składnia `$/` zamiast `./` dla workflow
   z tego repozytorium – bez wpływu na bezpieczeństwo). Lokalnie (2026-12-14, macOS, bez Dockera): Hadolint 2.16.1 i Trivy
@@ -421,32 +422,36 @@ Film pokazuje, co działo się na ekranie; sprawdzenia, których nie widać (np.
 
 ## Wyniki
 
-**Ostatnie uruchomienie: 2026-11-28, macOS 27.2.1** – po naprawie luk z `owasp.md` i dodaniu logowania SSO.
-Środowisko: Python 3.15.2, pytest 9.2.0, httpx 0.28.1, httpx2 2.16.2, Playwright 1.65.2 z Chromium (Chrome Headless Shell 159),
+**Ostatnie uruchomienie: 2026-12-18, Windows 11** – czyste środowisko wirtualne zainstalowane wyłącznie
+z `requirements-dev.lock` (`--require-hashes`), czyli dokładnie te wersje co w CI i obrazie.
+Środowisko: Python 3.12.4, pytest 9.2.0, httpx 0.28.1, httpx2 2.16.2, Playwright 1.65.2 (przeglądarka: Edge),
 FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi 25.1.0, Authlib 1.9.10.
 
 | Grupa | Polecenie | Wynik | Czas |
 |---|---|---|---|
-| Przeglądarkowe | `python -m pytest -m browser` | 7 passed | 8,3 s |
-| Bezpieczeństwa bez przeglądarki | `python -m pytest -m "security and not browser"` | 218 passed | 8,9 s |
-| Funkcjonalne | `python -m pytest -m "not security"` | 26 passed | 0,9 s |
-| **Całość** | `python -m pytest` | **251 passed, 0 xfailed, 0 failed** | 17,2 s |
-| Skan zależności | `pip-audit -r requirements.txt -r requirements-dev.txt` | No known vulnerabilities found | – |
+| Przeglądarkowe | `python -m pytest -m browser` | 19 passed | 29,9 s |
+| Bezpieczeństwa bez przeglądarki | `python -m pytest -m "security and not browser"` | 274 passed | 149,4 s |
+| Funkcjonalne | `python -m pytest -m "not security"` | 116 passed, 1 skipped | 36,7 s |
+| **Całość** | `python -m pytest` | **400 passed, 1 skipped, 0 failed** | 206,6 s |
+| Skan zależności | `pip-audit --require-hashes -r requirements.lock` i `-r requirements-dev.lock` | No known vulnerabilities found (oba) | – |
+
+Grupy się nakładają (10 testów przeglądarkowych to też testy bezpieczeństwa), dlatego ich suma jest większa niż całość.
+Pominięty test: `test_secret_files_are_private` w `test_compose.py` – uprawnienia plików POSIX nie istnieją na Windows
+(w CI na Linuksie jest wykonywany). Na globalnym Pythonie autora `test_installed_packages_match_lock` nie przechodzi, bo
+zainstalowane tam pakiety różnią się od pliku blokady – test działa zgodnie z przeznaczeniem; w środowisku z pliku blokady przechodzi.
 
 **Wnioski:**
 
-- **Wszystkie 33 luki z `owasp.md` naprawione** – testy, które je wykrywały (`xfailed`), przechodzą bez znacznika.
-  Dodatkowe 29 testów w `test_security_owasp.py` (45 → 74) sprawdza wprowadzone mechanizmy (sesje, CSRF, CSP, limity, dziennik audytu).
-- Funkcje aplikacji (REST, WebSocket, dwie bazy, logowanie, pokoje prywatne) działają poprawnie – 26/26.
-- **XSS: brak podatności** – 81/81 testów, w tym 4 w przeglądarce pod ścisłym CSP; analiza statyczna obejmuje `app.js`.
+- **Wszystkie 33 luki z `owasp.md` naprawione**, a znaleziska z kolejnych przeglądów (`naprawa.md`) – m.in. Blind SSRF
+  przy adresie dostawcy OIDC i wyścig blokady konta z logowaniem – mają testy, które zawodzą na kodzie sprzed naprawy.
+- **XSS: brak podatności** – 82/82 testy, w tym 4 w przeglądarce pod ścisłym CSP; analiza statyczna obejmuje `app.js` i `admin.js`.
 - **SSO (OIDC): 26/26** – pełny przepływ z podpisanym `id_token`, odrzucanie zmanipulowanych tokenów, ochrona przed
-  login CSRF i przejęciem kont lokalnych; w przeglądarce działa przy różnych witrynach aplikacji i dostawcy.
-- **Panel administratora: 42/42** – klucz instalacyjny, osobna sesja z ponownym hasłem, kontrola dostępu do każdego
-  endpointu, spięcie z dostawcą z panelu; testy mutacyjne potwierdzają, że testy wykrywają usunięcie zabezpieczeń.
-- **SQL Injection: brak podatności** (zapytania parametryzowane przez SQLAlchemy).
-- Poza testami automatycznymi zostają: TLS na serwerze (A04-1) i szyfrowanie dysku (A04-2) – zależą od wdrożenia;
-  plik blokady zależności ze skrótami (A03-1) – do dodania w CI.
-- Ostrzeżenie `StarletteDeprecationWarning` (httpx w `TestClient`) pochodzi z biblioteki, nie z testów, i nie wpływa na wyniki.
+  login CSRF i przejęciem kont lokalnych.
+- **Panel administratora: 101/101** – klucz instalacyjny, osobna sesja, kontrola dostępu do każdego endpointu, blokady,
+  hasła tymczasowe, ochrona przed SSRF.
+- **Zależności:** produkcyjne (`requirements.lock`) i narzędzia testowe (`requirements-dev.lock`) instalowane w CI
+  tylko z kontrolą hashy; pip-audit bez znanych podatności.
+- Poza testami automatycznymi zostają: TLS na serwerze (A04-1) i szyfrowanie dysku (A04-2) – zależą od wdrożenia.
 
 ## Historia uruchomień
 
@@ -477,3 +482,4 @@ FastAPI 0.162.7, Starlette 1.10.0, SQLAlchemy 2.1.8, Uvicorn 0.54.0, argon2-cffi
 | 2026-12-14 | macOS 27.2.1 | 364 passed (w tym 19 przeglądarkowych, `REQUIRE_BROWSER_TESTS=1`) | Przykłady Docker Compose: nowy `test_compose.py` (27); `tests/sso_authelia.py` uruchamiany tylko w potoku (lokalnie brak Dockera) |
 | 2026-12-18 | Windows 11 | 392 passed, 1 skipped (w tym 19 przeglądarkowych, Edge); `test_installed_packages_match_lock` pominięty | Blind SSRF przy adresie dostawcy OIDC: 29 nowych testów w `test_admin.py`; zdublowane polecenie `admin-key` (test pilnuje jednego klucza). Test zgodności z `requirements.lock` nie przechodzi lokalnie także bez zmian – pakiety w środowisku różnią się od pliku blokady |
 | 2026-12-18 | Windows 11 | 397 passed, 1 skipped (w tym 19 przeglądarkowych, Edge); `test_installed_packages_match_lock` pominięty | Wyścig blokady / hasła tymczasowego z równoległym logowaniem: 5 nowych testów w `test_admin.py` (na starym kodzie wszystkie zawodzą) |
+| 2026-12-18 | Windows 11, czyste środowisko z `requirements-dev.lock` | 400 passed, 1 skipped (w tym 19 przeglądarkowych, Edge); pip-audit obu plików blokady: brak podatności | `requirements-dev.lock` z hashami i 2 nowe testy w `test_container.py`; ujednolicone liczby testów i sekcja „Wyniki” |

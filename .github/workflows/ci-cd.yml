@@ -226,12 +226,10 @@ jobs:
           cache: pip
           cache-dependency-path: |
             requirements.lock
-            requirements-dev.txt
+            requirements-dev.lock
 
       - name: Zależności (cryptography dla generate_secrets.py, Playwright)
-        run: |
-          python -m pip install --require-hashes -r requirements.lock
-          python -m pip install -r requirements-dev.txt
+        run: python -m pip install --require-hashes -r requirements-dev.lock  # z hashami, z zależnościami pośrednimi
 
       - name: Pamięć podręczna przeglądarek Playwright
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

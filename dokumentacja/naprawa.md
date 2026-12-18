@@ -8,7 +8,7 @@ te same identyfikatory są w komentarzach w kodzie i w nazwach testów.
 
 | | Przed naprawą (commit `772c89b`) | Po naprawie (commit `43a82e5`) |
 |---|---|---|
-| Znaleziska OWASP Top 10:2025 | 22 otwarte (2 krytyczne, 6 wysokich) | 19 naprawionych, 3 częściowo (zależne od wdrożenia) |
+| Znaleziska OWASP Top 10:2025 | 22 otwarte (2 krytyczne, 6 wysokich) | 19 naprawionych, 3 częściowo (zależne od wdrożenia); od etapu 3 – 20 naprawionych, 2 częściowo (A03-1 dokończone) |
 | Testy bezpieczeństwa | 33 `xfailed` (otwarte luki) | 0 `xfailed` – wszystkie przechodzą |
 | Cały zestaw testów | 113 passed, 33 xfailed | 253 passed |
 | Znane podatności w zależnościach (`pip-audit`) | nie sprawdzano | brak (sprawdzone 2026-11-29) |
@@ -122,6 +122,7 @@ wpisać dowolny nick w nagłówek `X-Username` – z tego jednego błędu wynika
 |---|---|---|
 | Przypięte wersje | Wszystkie bezpośrednie zależności z `==` (test `test_a03_1_dependencies_are_pinned`) | `requirements*.txt` |
 | Skaner znanych podatności | `pip-audit -r requirements.txt -r requirements-dev.txt` – wynik 2026-11-29: brak znanych podatności | `requirements-dev.txt` |
+| Pliki blokady z hashami (etap 3, 2026-12-18) | `requirements.lock` (obraz, CI) i `requirements-dev.lock` (narzędzia testowe w CI) – pełne drzewa z SHA-256, instalacja tylko z `--require-hashes`; pip-audit obu plików w potoku | `requirements*.lock`, `.github/workflows/` |
 | Brak kodu z CDN | Frontend nie ładuje skryptów ani stylów z zewnątrz (test `test_a03_frontend_loads_no_third_party_code`) | `static/` |
 
 ## Mapa: znalezisko → mechanizm → test
@@ -137,7 +138,7 @@ wpisać dowolny nick w nagłówek `X-Username` – z tego jednego błędu wynika
 | A02-1 DNS rebinding | Naprawione | `TrustedHostMiddleware` | `test_a02_1_unknown_host_header_is_rejected` |
 | A02-2 Nagłówki | Naprawione | CSP i nagłówki w `security_middleware` | `test_a02_2_security_headers_are_set` |
 | A02-3 Dokumentacja API | Naprawione | `ENABLE_API_DOCS` | `test_a02_3_api_docs_are_disabled` |
-| A03-1 Zależności | Częściowo | Przypięte wersje, `pip-audit` | `test_a03_1_dependencies_are_pinned` |
+| A03-1 Zależności | Naprawione | Przypięte wersje, `requirements.lock` i `requirements-dev.lock` z hashami (`--require-hashes` w obrazie i CI), Dependabot, `pip-audit` | `test_a03_1_dependencies_are_pinned`, `test_lock_matches_requirements`, `test_every_locked_package_has_hashes`, `test_dev_lock_matches_requirements`, `test_ci_installs_dev_tools_only_with_hashes` |
 | A04-1 Otwarty tekst | Częściowo | TLS w Uvicornie, HSTS, `Secure` | `test_a04_1_frontend_uses_wss_over_https` |
 | A04-2 Dane w spoczynku | Częściowo | Uprawnienia 0600, skróty zamiast sekretów | – (zależy od wdrożenia) |
 | A05-1 Znaki Unicode | Naprawione | `clean_text` | `test_a05_1_bidi_and_invisible_chars_are_rejected` |
@@ -221,13 +222,15 @@ najbliższym logowaniu.
 
 ## Co zostaje po stronie wdrożenia
 
-Trzy znaleziska są naprawione „częściowo” – kod robi swoją część, resztę trzeba skonfigurować na serwerze:
+Dwa znaleziska są naprawione „częściowo” – kod robi swoją część, resztę trzeba skonfigurować na serwerze
+(trzecie, A03-1, było częściowe po pierwszej naprawie i zostało dokończone w etapie 3):
 
 - **A04-1 TLS:** reverse proxy (nginx, Caddy, Traefik) z certyfikatem albo `SSL_CERTFILE`/`SSL_KEYFILE`; `ALLOWED_HOSTS`
   z nazwą serwera; `COOKIE_SECURE=1`.
 - **A04-2 Dane w spoczynku:** szyfrowanie wolumenu (BitLocker / LUKS / FileVault), kopie zapasowe baz z kontrolą dostępu.
-- **A03-1 Łańcuch dostaw:** zrobione w etapie 3 – `requirements.lock` z hashami SHA-256 całego drzewa zależności
-  (obraz Dockera i testy w CI instalują go z `--require-hashes`), Dependabot, `pip-audit` i Trivy w potoku CI/CD,
+- **A03-1 Łańcuch dostaw (naprawione):** zrobione w etapie 3 – `requirements.lock` z hashami SHA-256 całego drzewa zależności
+  (obraz Dockera i testy w CI instalują go z `--require-hashes`), od 2026-12-18 także `requirements-dev.lock` dla
+  narzędzi testowych w CI (wcześniej instalowanych z `requirements-dev.txt` bez hashy), Dependabot, `pip-audit` i Trivy w potoku CI/CD,
   obrazy bazowe i narzędzia przypięte do digestu, opublikowany obraz podpisany (cosign) z SBOM.
 
 Ograniczenia architektury (opisane w README): limity zapytań i połączenia WebSocket są w pamięci jednego procesu –

@@ -55,8 +55,9 @@ main.py            # aplikacja FastAPI: endpointy REST, WebSocket, middleware be
 services.py        # logika biznesowa, walidacja i autoryzacja
 security.py        # hasła (Argon2id), tokeny sesji, limity zapytań, dziennik audytu
 oidc.py            # logowanie SSO (OpenID Connect): konfiguracja, weryfikacja id_token, test połączenia
-models.py          # modele ORM: users, user_identities, sessions, rooms, room_members, admins, admin_sessions,
-                   #   admin_setup_keys, app_settings (baza 1), messages (baza 2)
+models.py          # modele ORM – baza 1 (users.db): users, user_identities, sessions, admins, admin_sessions,
+                   #   admin_setup_keys, user_blocks, temporary_passwords, app_settings, rooms, room_members;
+                   #   baza 2 (messages.db): messages; baza 3 (archive.db): archived_messages
 schemas.py         # schematy Pydantic odpowiedzi/żądań
 database.py        # trzy bazy: silniki SQLAlchemy i wspólna sesja
 healthcheck.py     # kontrola stanu kontenera (HEALTHCHECK w Dockerfile)
@@ -366,7 +367,7 @@ uvicorn main:app --reload
 ## Testy
 
 ```bash
-pip install -r requirements-dev.txt
+pip install --require-hashes -r requirements-dev.lock   # narzędzia testowe + aplikacja, z hashami (jak w CI)
 python -m pytest
 ```
 
@@ -388,7 +389,8 @@ wtedy usuń znacznik i zaktualizuj `owasp.md`. Obecnie wszystkie luki są napraw
 Testy przeglądarkowe (`-m browser`) używają Chromium z Playwrighta, a gdy go nie ma – zainstalowanego Edge lub Chrome
 (`python -m playwright install chromium`, jeśli nie ma żadnej). Bez przeglądarki są pomijane.
 
-Skan zależności pod kątem znanych podatności: `pip-audit --require-hashes -r requirements.lock` i `pip-audit -r requirements-dev.txt`.
+Skan zależności pod kątem znanych podatności: `pip-audit --require-hashes -r requirements.lock` i `pip-audit --require-hashes -r requirements-dev.lock`.
+Po zmianie `requirements.txt` lub `requirements-dev.txt` pliki blokady generuje się ponownie poleceniami z ich nagłówków.
 
 ### GitHub Actions
 
